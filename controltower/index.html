@@ -58,7 +58,7 @@
 <header>
   <h1>Control Tower <small>Governed agent network: every action passes the Checkpoint and is recorded in the Black Box</small></h1>
   <div class="right">
-    <span id="integrity" class="pill ALLOW">checking...</span>
+    <span id="signedIn" class="muted"></span><button class="btn secondary" id="logout">Sign out</button><span id="integrity" class="pill ALLOW">checking...</span>
     <button class="btn secondary" id="reset">Reset demo data</button>
   </div>
 </header>
@@ -335,7 +335,30 @@ function refresh(tab) {
   if (active === "replay") loadReplay();
   if (active === "memory") loadMemory();
 }
-loadDirectory(); loadRun(); integrity();
+async function startDashboard() {
+  const me = await api("/api/me");
+  if (me.error) { location.href = "/login"; return; }
+  $("#signedIn").textContent = me.display_name + " · " + me.role;
+  const tabs = {
+    Admin: ["directory", "run", "approvals", "replay", "memory"],
+    CFO: ["approvals"],
+    Auditor: ["directory", "replay", "memory"],
+    Employee: [], HR: [], Finance: []
+  }[me.role] || [];
+  document.querySelectorAll("#tabs button").forEach((b) => b.hidden = !tabs.includes(b.dataset.tab));
+  $("#reset").hidden = me.role !== "Admin";
+  document.querySelectorAll("main section").forEach((s) => s.classList.toggle("active", tabs[0] === s.id));
+  document.querySelectorAll("#tabs button").forEach((b) => b.classList.toggle("active", tabs[0] === b.dataset.tab));
+  if (!tabs.length) {
+    document.querySelector("main").innerHTML =
+      '<div class="card"><h2>Welcome, ' + esc(me.display_name) + '</h2><p class="muted">You are signed in as ' +
+      esc(me.role) + '. Manual request forms for this role are not part of this first version.</p></div>';
+    return;
+  }
+  refresh(tabs[0]);
+}
+$("#logout").onclick = async () => { await api("/api/logout", {}); location.href = "/login"; };
+startDashboard();
 </script>
 </body>
 </html>
