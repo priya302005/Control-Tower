@@ -82,8 +82,8 @@ class Handler(BaseHTTPRequestHandler):
             with open(os.path.join(HERE, "index.html"), "rb") as f:
                 return self._send(200, f.read(), "text/html; charset=utf-8")
         if url.path == "/api/me":
-            user = self._require_roles()
-            return self._send(200 if user else 401, user or {"error": "Please sign in."})
+            user = self._current_user()
+            return self._send(200, user) if user else self._send(401, {"error": "Please sign in."})
         allowed = {
             "/api/agents": ("Admin", "Auditor"),
             "/api/workflows": ("Admin",),
@@ -92,7 +92,7 @@ class Handler(BaseHTTPRequestHandler):
             "/api/jobs": ("Admin", "HR", "Finance", "CFO", "Auditor"),
             "/api/log": ("Admin", "Auditor"),
             "/api/memory": ("Admin", "Auditor"),
-            "/api/integrity": ("Admin", "Auditor"),
+            "/api/integrity": ("Admin", "Auditor", "CFO"),
         }
         if url.path in allowed and not self._require_roles(allowed[url.path]):
             return
