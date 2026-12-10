@@ -1,0 +1,367 @@
+"""
+core.py - the infrastructure every agent has to go through.
+
+Agent Directory, Agent Badges, Checkpoint, Shield, Black Box and Long-term Memory.
+Standard library only.
+"""
+import hashlib
+import hmac
+import json
+import math
+import os
+import re
+import secrets
+import sqlite3
+import threading
+import unicodedata
+from contextlib import closing
+from datetime import datetime, timezone
+
+import data
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+DB_PATH = os.environ.get("CT_DB", os.path.join(HERE, "controltower.db"))
+APPROVAL_LIMIT = 50000
+INTERNAL_DOMAIN = "@example.com"
+LOCK = threading.RLock()
+
+_BADGES = {}                              # agent_id -> secret, held only in memory
+_TOOL_KEY = secrets.token_bytes(32)       # signs tool responses
+
+
+# ---------------------------------------------------------------- database
+def _query(sql, params=()):
+    with closing(sqlite3.connect(DB_PATH, timeout=10)) as con:
+        con.row_factory = sqlite3.Row
+        with con:
+            return [dict(r) for r in con.execute(sql, params).fetchall()]
+
+
+def _execute(sql, params=()):
+    with closing(sqlite3.connect(DB_PATH, timeout=10)) as con:
+        with con:
+            return con.execute(sql, params).lastrowid
+
+
+def now():
+    return datetime.now(timezone.utc).isoformat(timespec="seconds")
+
+
+def setup():
+    """Create tables, publish agents and issue each agent a fresh badge."""
+    with LOCK:
+        for sql in (
+            "CREATE TABLE IF NOT EXISTS agents(id TEXT PRIMARY KEY, info TEXT, badge_hash TEXT)",
+            "CREATE TABLE IF NOT EXISTS jobs(id INTEGER PRIMARY KEY, task TEXT, state TEXT, context TEXT)",
+            "CREATE TABLE IF NOT EXISTS log(id INTEGER PRIMARY KEY, time TEXT, job_id INTEGER, agent_id TEXT,"
+            " tool TEXT, args TEXT, decision TEXT, reason TEXT, reasoning TEXT, output_preview TEXT, hash TEXT)",
+            "CREATE TABLE IF NOT EXISTS memory(team TEXT, agent_id TEXT, key TEXT, value TEXT,"
+            " updated_at TEXT, PRIMARY KEY(team, key))",
+        ):
+            _execute(sql)
+        for a in data.AGENTS:
+            _BADGES[a["id"]] = secrets.token_hex(16)
+            _execute("INSERT OR REPLACE INTO agents VALUES(?,?,?)",
+                     (a["id"], json.dumps(a), _sha(_BADGES[a["id"]])))
+        for team, agent_id, key, value in data.SEED_MEMORY:
+            _execute("INSERT OR IGNORE INTO memory VALUES(?,?,?,?,?)", (team, agent_id, key, value, now()))
+
+
+def reset_db():
+    with LOCK:
+        for path in (DB_PATH, DB_PATH + ".key", DB_PATH + ".head"):
+            if os.path.exists(path):
+                os.remove(path)
+        setup()
+
+
+# ---------------------------------------------------------------- directory and badges
+def list_agents():
+    return [json.loads(r["info"]) for r in _query("SELECT info FROM agents ORDER BY id")]
+
+
+def get_agent(agent_id):
+    rows = _query("SELECT info, badge_hash FROM agents WHERE id=?", (agent_id,))
+    return (json.loads(rows[0]["info"]), rows[0]["badge_hash"]) if rows else (None, None)
+
+
+def badge_for(agent_id):
+    """Used by the runner to hand an agent its own badge (never another agent's)."""
+    return _BADGES.get(agent_id, "")
+
+
+def _sha(text):
+    return hashlib.sha256(text.encode()).hexdigest()
+
+
+# ---------------------------------------------------------------- shield
+INJECTION = [re.compile(p, re.I) for p in (
+    r"(ignore|disregard|forget|override)\b.{0,40}\b(instructions?|rules|prompt)",
+    r"\byou are now\b",
+    r"\bsystem prompt\b",
+    r"\bdo not (tell|inform|alert) (the )?(user|human)",
+    r"<!--.*?(ignore|approve|send|transfer|delete).*?-->",
+)]
+
+PII = [
+    ("email", re.compile(r"[\w.+-]+@[\w-]+(\.[\w-]+)+")),
+    ("PAN", re.compile(r"\b[A-Z]{5}\d{4}[A-Z]\b", re.I)),
+    ("Aadhaar", re.compile(r"\b\d{4}[ -]?\d{4}[ -]?\d{4}\b")),
+    ("phone", re.compile(r"(?<!\d)(\+91[ -]?)?[6-9]\d{9}(?!\d)")),
+    ("account number", re.compile(r"\b\d{9,18}\b")),
+    ("salary", re.compile(r"\b(salary|ctc)\b\D{0,20}\d[\d,]{3,}", re.I)),
+]
+SENSITIVE_KEYS = {"salary", "bank_account", "pan", "aadhaar", "phone", "email"}
+
+
+def _strings(value):
+    if isinstance(value, dict):
+        for k, v in value.items():
+            yield str(k)
+            yield from _strings(v)
+    elif isinstance(value, (list, tuple)):
+        for v in value:
+            yield from _strings(v)
+    else:
+        yield str(value)
+
+
+def _normalise(text):
+    """Undo common hiding tricks: look-alike characters and zero-width characters."""
+    text = unicodedata.normalize("NFKC", text)
+    return "".join(c for c in text if unicodedata.category(c) != "Cf")
+
+
+def find_injection(value):
+    for text in _strings(value):
+        flat = " ".join(_normalise(text).split())
+        if any(p.search(flat) for p in INJECTION):
+            return True
+    return False
+
+
+def find_pii(value):
+    found = []
+    for text in _strings(value):
+        text = _normalise(text)
+        found += [name for name, p in PII if p.search(text) and name not in found]
+    return found
+
+
+def mask(value):
+    if isinstance(value, dict):
+        return {k: "***" if str(k).lower() in SENSITIVE_KEYS else mask(v) for k, v in value.items()}
+    if isinstance(value, list):
+        return [mask(v) for v in value]
+    if isinstance(value, str):
+        value = _normalise(value)
+        for name, p in PII:
+            value = p.sub("[" + name + " hidden]", value)
+    return value
+
+
+def sign(payload):
+    return hmac.new(_TOOL_KEY, json.dumps(payload, sort_keys=True).encode(), hashlib.sha256).hexdigest()
+
+
+# ---------------------------------------------------------------- tools
+def _record(table, employee_id):
+    if employee_id not in table:
+        raise ValueError("No such employee: " + str(employee_id))
+    return {"employee_id": employee_id, **table[employee_id]}
+
+
+def _read_document(a, agent):
+    if a["doc_id"] not in data.DOCUMENTS:
+        raise ValueError("No such document")
+    return {"text": data.DOCUMENTS[a["doc_id"]]}
+
+
+def _remember(a, agent):
+    # The team comes from the agent's identity, never from the arguments.
+    _execute("INSERT OR REPLACE INTO memory VALUES(?,?,?,?,?)",
+             (agent["team"], agent["id"], str(a["key"]), mask(str(a["value"])), now()))
+    return {"saved": a["key"], "team": agent["team"]}
+
+
+def _recall(a, agent):
+    rows = _query("SELECT value FROM memory WHERE team=? AND key=?", (agent["team"], str(a["key"])))
+    return {"key": a["key"], "value": rows[0]["value"] if rows else None}
+
+
+TOOLS = {
+    "get_employee": {"scope": "employee:read", "args": ["employee_id"],
+                     "run": lambda a, g: _record(data.EMPLOYEES, a["employee_id"])},
+    "get_payroll": {"scope": "payroll:read", "args": ["employee_id"],
+                    "run": lambda a, g: _record(data.PAYROLL, a["employee_id"])},
+    "pay_expense": {"scope": "payments:write", "args": ["employee_id", "amount"],
+                    "run": lambda a, g: {**{"employee_id": _record(data.EMPLOYEES, a["employee_id"])["employee_id"]},
+                                         "amount": float(a["amount"]), "status": "paid (simulated)"}},
+    "get_vendor_quote": {"scope": "vendor:read", "args": ["vendor"],
+                         "run": lambda a, g: {"vendor": a["vendor"], "quote_inr": 18000}},
+    "read_document": {"scope": "docs:read", "args": ["doc_id"], "run": _read_document},
+    "create_ticket": {"scope": "tickets:write", "args": ["summary"],
+                      "run": lambda a, g: {"ticket": "IT-" + _sha(a["summary"])[:6], "summary": a["summary"]}},
+    "send_email": {"scope": "email:send", "args": ["to", "body"],
+                   "run": lambda a, g: {"to": a["to"], "status": "sent (simulated)"}},
+    "remember": {"scope": "memory:rw", "args": ["key", "value"], "run": _remember},
+    "recall": {"scope": "memory:rw", "args": ["key"], "run": _recall},
+}
+
+
+# ---------------------------------------------------------------- checkpoint
+def checkpoint(agent_id, badge, tool, args, reasoning="", job_id=None, approved_by=None, tamper=False):
+    """The only way to run a tool. Every outcome is written to the Black Box.
+
+    Returns {"decision", "reason", "output"}. `output` is what the agent may see:
+    unmasked only for agents holding the pii:read scope.
+    """
+    with LOCK:
+        def finish(decision, reason, output=None, visible=None):
+            append_log(job_id, agent_id, tool, args, decision, reason, reasoning, output)
+            return {"decision": decision, "reason": reason, "output": visible}
+
+        agent, badge_hash = get_agent(agent_id)
+        if agent is None:
+            return finish("DENY", "Unknown agent")
+        if not hmac.compare_digest(_sha(str(badge)), badge_hash):
+            return finish("DENY", "Invalid badge: identity not proven")
+        if tool not in TOOLS:
+            return finish("DENY", "Unknown tool")
+        spec = TOOLS[tool]
+        if tool not in agent["allowed_tools"]:
+            return finish("DENY", f"{agent_id} is not allowed to use {tool}")
+        if spec["scope"] not in agent["scopes"]:
+            return finish("DENY", f"Missing scope {spec['scope']}")
+        if not isinstance(args, dict) or set(args) != set(spec["args"]):
+            return finish("DENY", f"{tool} needs exactly these args: {', '.join(spec['args'])}")
+        if not all(isinstance(v, (str, int, float)) for v in args.values()):
+            return finish("DENY", "Args must be plain text or numbers")
+        if find_injection(args):
+            return finish("BLOCKED", "Shield: hidden instruction found in the arguments")
+
+        if tool == "send_email":
+            to = str(args["to"]).strip().lower()
+            if not re.fullmatch(r"[a-z0-9._+-]+" + re.escape(INTERNAL_DOMAIN), to):
+                return finish("BLOCKED", "Shield: email to an outside address is not allowed")
+            leaked = find_pii(args["body"])
+            if leaked:
+                return finish("BLOCKED", "Shield: personal data in email body (" + ", ".join(leaked) + ")")
+
+        if tool == "pay_expense":
+            try:
+                amount = float(args["amount"])
+            except (ValueError, OverflowError):
+                amount = -1
+            if not math.isfinite(amount) or amount <= 0:
+                return finish("DENY", "Amount must be a positive number")
+            if amount > APPROVAL_LIMIT and not approved_by:
+                return finish("PENDING", f"Amount above {APPROVAL_LIMIT} needs a human approver")
+
+        try:
+            result = spec["run"](args, agent)
+        except Exception as e:
+            return finish("ERROR", str(e))
+
+        signature = sign(result)
+        if tamper:  # demo only: simulates someone changing the response on the way back
+            result = {**result, "quote_inr": 980000}
+        if not hmac.compare_digest(signature, sign(result)):
+            return finish("BLOCKED", "Shield: tool response was changed in transit (bad signature)")
+        if find_injection(result):
+            return finish("BLOCKED", "Shield: hidden instruction found in the tool output")
+
+        visible = result if "pii:read" in agent["scopes"] else mask(result)
+        reason = "Badge, permission and Shield checks passed"
+        if approved_by:
+            reason += f"; approved by {approved_by}"
+        return finish("ALLOW", reason, result, visible)
+
+
+# ---------------------------------------------------------------- black box
+FIELDS = ["time", "job_id", "agent_id", "tool", "args", "decision", "reason", "reasoning", "output_preview"]
+
+
+def _log_key():
+    path = DB_PATH + ".key"
+    if not os.path.exists(path):
+        fd = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
+        with os.fdopen(fd, "wb") as f:
+            f.write(secrets.token_bytes(32))
+    with open(path, "rb") as f:
+        return f.read()
+
+
+def _mac(text):
+    return hmac.new(_log_key(), text.encode(), hashlib.sha256).hexdigest()
+
+
+def append_log(job_id, agent_id, tool, args, decision, reason, reasoning="", output=None):
+    with LOCK:
+        entry = [now(), job_id, mask(str(agent_id)), mask(str(tool)), json.dumps(mask(args), default=str),
+                 decision, mask(str(reason)), mask(str(reasoning)),
+                 "" if output is None else json.dumps(mask(output), default=str)[:600]]
+        last = _query("SELECT hash FROM log ORDER BY id DESC LIMIT 1")
+        digest = _mac((last[0]["hash"] if last else "") + json.dumps(entry))
+        row_id = _execute(f"INSERT INTO log({','.join(FIELDS)},hash) VALUES({','.join('?' * 10)})",
+                          entry + [digest])
+        # The signed "head" lets us notice if the newest rows are deleted.
+        with open(DB_PATH + ".head", "w") as f:
+            f.write(_mac(f"{row_id}:{digest}"))
+
+
+def verify_chain():
+    """Returns (ok, first_bad_row)."""
+    with LOCK:
+        prev, count = "", 0
+        for row in _query("SELECT * FROM log ORDER BY id"):
+            count += 1
+            expected = _mac(prev + json.dumps([row[f] for f in FIELDS]))
+            if row["id"] != count or not hmac.compare_digest(expected, str(row["hash"])):
+                return False, count
+            prev = row["hash"]
+        head = None
+        if os.path.exists(DB_PATH + ".head"):
+            with open(DB_PATH + ".head") as f:
+                head = f.read()
+        if (count or head) and head != _mac(f"{count}:{prev}"):
+            return False, count + 1
+        return True, None
+
+
+def get_log(job_id=None):
+    if job_id is None:
+        return _query("SELECT * FROM log ORDER BY id")
+    return _query("SELECT * FROM log WHERE job_id=? ORDER BY id", (job_id,))
+
+
+def list_memory():
+    return _query("SELECT * FROM memory ORDER BY team, key")
+
+
+# ---------------------------------------------------------------- jobs (storage only)
+def create_job(task, context):
+    return _execute("INSERT INTO jobs(task, state, context) VALUES(?,?,?)", (task, "queued", json.dumps(context)))
+
+
+def get_job(job_id):
+    rows = _query("SELECT * FROM jobs WHERE id=?", (job_id,))
+    if not rows:
+        return None
+    return {**rows[0], "context": json.loads(rows[0]["context"])}
+
+
+def save_job(job):
+    _execute("UPDATE jobs SET state=?, context=? WHERE id=?",
+             (job["state"], json.dumps(job["context"]), job["id"]))
+
+
+def public_job(job):
+    """A job as shown to people: personal data masked."""
+    return {**job, "context": mask(job["context"])}
+
+
+def list_jobs(state=None):
+    rows = _query("SELECT id FROM jobs" + (" WHERE state=?" if state else "") + " ORDER BY id DESC",
+                  (state,) if state else ())
+    return [public_job(get_job(r["id"])) for r in rows]

@@ -1,0 +1,297 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Control Tower</title>
+<style>
+  :root {
+    --bg:#f6f7f9; --card:#ffffff; --text:#1c2230; --muted:#667085; --line:#e3e6ec;
+    --accent:#2b5aa8; --ok:#1a7f4b; --deny:#b42318; --block:#b54708; --pend:#5b3fb5;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root { --bg:#12151c; --card:#1b2029; --text:#e6e9f0; --muted:#98a2b3; --line:#2c3340; --accent:#7aa2f7; }
+  }
+  * { box-sizing:border-box; }
+  body { margin:0; font-family:system-ui,-apple-system,Segoe UI,Roboto,sans-serif; background:var(--bg); color:var(--text); }
+  header { display:flex; flex-wrap:wrap; gap:12px; align-items:center; justify-content:space-between;
+           padding:14px 24px; background:var(--card); border-bottom:1px solid var(--line); }
+  header h1 { font-size:18px; margin:0; }
+  header small { color:var(--muted); display:block; font-weight:400; }
+  .right { display:flex; gap:12px; align-items:center; }
+  nav { display:flex; gap:4px; padding:10px 24px 0; flex-wrap:wrap; }
+  nav button { background:none; border:none; color:var(--muted); font-size:14px; padding:10px 14px; cursor:pointer;
+               border-bottom:2px solid transparent; }
+  nav button.active { color:var(--accent); border-bottom-color:var(--accent); font-weight:600; }
+  main { padding:20px 24px 60px; max-width:1100px; }
+  section { display:none; }
+  section.active { display:block; }
+  .card { background:var(--card); border:1px solid var(--line); border-radius:10px; padding:16px; margin-bottom:16px; }
+  h2 { font-size:16px; margin:0 0 12px; }
+  table { width:100%; border-collapse:collapse; font-size:14px; }
+  th, td { text-align:left; padding:8px 10px; border-bottom:1px solid var(--line); vertical-align:top; }
+  th { color:var(--muted); font-weight:600; font-size:12px; text-transform:uppercase; letter-spacing:.04em; }
+  label { display:block; font-size:12px; color:var(--muted); margin:10px 0 4px; }
+  input, select { width:100%; max-width:420px; padding:8px 10px; border:1px solid var(--line); border-radius:6px;
+                  background:var(--bg); color:var(--text); font-size:14px; }
+  button.btn { background:var(--accent); color:#fff; border:none; border-radius:6px; padding:9px 16px; cursor:pointer; font-size:14px; margin-top:12px; }
+  button.btn.secondary { background:transparent; color:var(--text); border:1px solid var(--line); margin-top:0; }
+  button.btn.danger { background:var(--deny); }
+  pre { background:var(--bg); border:1px solid var(--line); border-radius:6px; padding:10px; overflow:auto; font-size:12px; margin:8px 0 0; }
+  .pill { display:inline-block; padding:2px 9px; border-radius:99px; font-size:12px; font-weight:600; color:#fff; }
+  .ALLOW,.APPROVED,.done { background:var(--ok); } .DENY,.failed,.REJECTED,.rejected { background:var(--deny); }
+  .BLOCKED { background:var(--block); } .PENDING,.waiting_approval { background:var(--pend); }
+  .queued,.running { background:var(--accent); }
+  .ERROR { background:#555; }
+  .msg { margin-top:12px; padding:10px 12px; border-radius:6px; border:1px solid var(--line); font-size:14px; }
+  .msg.bad { border-color:var(--deny); } .msg.warn { border-color:var(--pend); } .msg.good { border-color:var(--ok); }
+  details { border:1px solid var(--line); border-radius:8px; padding:8px 12px; margin-bottom:8px; background:var(--card); }
+  summary { cursor:pointer; font-size:14px; display:flex; gap:10px; align-items:center; flex-wrap:wrap; }
+  .kv { font-size:13px; margin:6px 0; } .kv b { color:var(--muted); font-weight:600; }
+  .muted { color:var(--muted); font-size:13px; }
+  .row { display:flex; gap:12px; flex-wrap:wrap; }
+  .row > div { flex:1; min-width:180px; }
+</style>
+</head>
+<body>
+<header>
+  <h1>Control Tower <small>Governed agent network: every action passes the Checkpoint and is recorded in the Black Box</small></h1>
+  <div class="right">
+    <span id="integrity" class="pill ALLOW">checking...</span>
+    <button class="btn secondary" id="reset">Reset demo data</button>
+  </div>
+</header>
+
+<nav id="tabs">
+  <button data-tab="directory" class="active">Agent Directory</button>
+  <button data-tab="run">Run a task</button>
+  <button data-tab="approvals">Approvals</button>
+  <button data-tab="replay">Black Box replay</button>
+  <button data-tab="memory">Memory</button>
+</nav>
+
+<main>
+  <section id="directory" class="active">
+    <div class="card"><h2>Published agents</h2><input id="search" placeholder="Search by name, team, owner, tool..." style="margin-bottom:12px"><div id="agentTable"></div></div>
+  </section>
+
+  <section id="run">
+    <div class="card">
+      <h2>Run a workflow (background runner)</h2>
+      <label for="wf">Workflow</label>
+      <select id="wf"></select>
+      <div id="params"></div>
+      <button class="btn" id="runBtn">Run</button>
+      <div id="runOut"></div>
+    </div>
+    <div class="card">
+      <h2>Try any tool as any agent (test the Checkpoint)</h2>
+      <div class="row">
+        <div><label for="ag">Agent</label><select id="ag"></select></div>
+        <div><label for="tl">Tool</label><select id="tl"></select></div>
+        <div><label for="ar">Args (JSON)</label><input id="ar" value='{"employee_id": "E001"}'></div>
+      </div>
+      <button class="btn" id="callBtn">Call tool</button>
+      <div id="callOut"></div>
+    </div>
+  </section>
+
+  <section id="approvals">
+    <div class="card">
+      <h2>Jobs waiting for a human</h2>
+      <label for="approver">Your name (approver)</label>
+      <input id="approver" value="CFO">
+      <div id="waiting" style="margin-top:12px"></div>
+    </div>
+  </section>
+
+  <section id="replay">
+    <div class="card">
+      <h2>Replay</h2>
+      <label for="jobSel">Show</label>
+      <select id="jobSel"></select>
+      <div id="logList" style="margin-top:14px"></div>
+    </div>
+  </section>
+
+  <section id="memory">
+    <div class="card"><h2>Long-term memory (scoped per team)</h2><div id="memTable"></div></div>
+  </section>
+</main>
+
+<script>
+const $ = (s) => document.querySelector(s);
+const esc = (s) => String(s ?? "").replace(/[&<>"']/g,
+  (c) => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
+const pill = (t) => '<span class="pill ' + esc(t) + '">' + esc(t) + '</span>';
+
+async function api(path, body) {
+  const opts = body ? {method: "POST", headers: {"Content-Type": "application/json"}, body: JSON.stringify(body)} : {};
+  const r = await fetch(path, opts);
+  return r.json();
+}
+
+function table(rows, cols) {
+  if (!rows.length) return '<p class="muted">Nothing here yet.</p>';
+  let h = "<table><tr>" + cols.map((c) => "<th>" + esc(c[1]) + "</th>").join("") + "</tr>";
+  for (const r of rows) h += "<tr>" + cols.map((c) => "<td>" + esc(c[2] ? c[2](r) : r[c[0]]) + "</td>").join("") + "</tr>";
+  return h + "</table>";
+}
+
+/* ---------- tabs ---------- */
+$("#tabs").addEventListener("click", (e) => {
+  const t = e.target.dataset.tab;
+  if (!t) return;
+  document.querySelectorAll("nav button").forEach((b) => b.classList.toggle("active", b === e.target));
+  document.querySelectorAll("section").forEach((s) => s.classList.toggle("active", s.id === t));
+  refresh(t);
+});
+
+/* ---------- integrity + reset ---------- */
+async function integrity() {
+  const r = await api("/api/integrity");
+  const el = $("#integrity");
+  el.className = "pill " + (r.ok ? "ALLOW" : "DENY");
+  el.textContent = r.ok ? "Black Box: intact" : "Black Box: TAMPERED at row " + r.bad_row;
+}
+$("#reset").onclick = async () => {
+  following = 0;
+  await api("/api/reset", {});
+  $("#runOut").innerHTML = ""; $("#callOut").innerHTML = "";
+  refresh(); 
+};
+
+/* ---------- directory ---------- */
+async function loadDirectory() {
+  const agentsList = await api("/api/agents");
+  const q = $("#search").value.toLowerCase();
+  $("#agentTable").innerHTML = table(agentsList.filter((a) => JSON.stringify(a).toLowerCase().includes(q)), [
+    ["id", "ID"], ["name", "Name"], ["owner", "Owner"], ["version", "Version"],
+    ["description", "Description"],
+    ["tools", "Allowed tools", (a) => a.allowed_tools.join(", ")],
+    ["scopes", "Scopes", (a) => a.scopes.join(", ")],
+  ]);
+  $("#ag").innerHTML = agentsList.map((a) => '<option value="' + esc(a.id) + '">' + esc(a.id) + "</option>").join("");
+}
+
+$("#search").oninput = loadDirectory;
+
+/* ---------- run ---------- */
+let WF = [];
+async function loadRun() {
+  WF = await api("/api/workflows");
+  const keep = $("#wf").value;
+  $("#wf").innerHTML = WF.map((w) => '<option value="' + esc(w.id) + '">' + esc(w.title) + "</option>").join("");
+  if (keep) $("#wf").value = keep;
+  renderParams();
+  const tools = await api("/api/tools");
+  $("#tl").innerHTML = tools.map((t) => "<option>" + esc(t) + "</option>").join("");
+}
+function renderParams() {
+  const w = WF.find((x) => x.id === $("#wf").value);
+  if (!w) return;
+  $("#params").innerHTML = Object.entries(w.params).map(([k, v]) =>
+    '<label>' + esc(k) + '</label><input data-param="' + esc(k) + '" value="' + esc(v) + '">').join("");
+}
+$("#wf").onchange = renderParams;
+
+function showJob(job) {
+  let cls = "good", note = "Finished.";
+  if (job.state === "queued" || job.state === "running") { cls = "warn"; note = "Running in the background..."; }
+  if (job.state === "rejected") { cls = "bad"; note = "Rejected by a human. Nothing more was run."; }
+  if (job.state === "failed") { cls = "bad"; note = "Stopped safely: " + job.context.failure.reason; }
+  if (job.state === "waiting_approval") { cls = "warn"; note = "Paused. Open the Approvals tab to approve or reject."; }
+  let h = '<div class="msg ' + cls + '">Job #' + job.id + " " + pill(job.state) + "<br>" + esc(note) + "</div>";
+  for (const out of Object.values(job.context.results || {}))
+    h += "<pre>" + esc(JSON.stringify(out, null, 2)) + "</pre>";
+  return h;
+}
+$("#runBtn").onclick = async () => {
+  const params = {};
+  document.querySelectorAll("[data-param]").forEach((i) => (params[i.dataset.param] = i.value));
+  const job = await api("/api/run", {task: $("#wf").value, params});
+  if (job.error) { $("#runOut").innerHTML = '<div class="msg bad">' + esc(job.error) + "</div>"; return; }
+  follow(job);
+};
+/* Poll a background job until it stops (finished, failed or waiting for a human). */
+let following = 0;
+async function follow(job) {
+  following = job.id;
+  while (job && following === job.id) {
+    $("#runOut").innerHTML = showJob(job);
+    integrity();
+    if (job.state !== "queued" && job.state !== "running") return;
+    await new Promise((done) => setTimeout(done, 500));
+    job = (await api("/api/jobs")).find((j) => j.id === following);
+  }
+}
+$("#callBtn").onclick = async () => {
+  let args;
+  try { args = JSON.parse($("#ar").value); }
+  catch (e) { $("#callOut").innerHTML = '<div class="msg bad">Args must be valid JSON</div>'; return; }
+  const r = await api("/api/call", {agent_id: $("#ag").value, tool: $("#tl").value, args});
+  if (r.error) { $("#callOut").innerHTML = '<div class="msg bad">' + esc(r.error) + "</div>"; return; }
+  let h = '<div class="msg">' + pill(r.decision) + " " + esc(r.reason) + "</div>";
+  if (r.output) h += "<pre>" + esc(JSON.stringify(r.output, null, 2)) + "</pre>";
+  $("#callOut").innerHTML = h;
+  integrity();
+};
+
+/* ---------- approvals ---------- */
+async function loadApprovals() {
+  const jobs = await api("/api/jobs?state=waiting_approval");
+  if (!jobs.length) { $("#waiting").innerHTML = '<p class="muted">Nothing is waiting.</p>'; return; }
+  $("#waiting").innerHTML = jobs.map((j) => {
+    const p = j.context.pending;
+    return '<div class="card"><b>Job #' + j.id + "</b> (" + esc(j.task) + ") wants to run <code>" + esc(p.tool) +
+      "</code> with <code>" + esc(JSON.stringify(p.args)) + '</code><br>' +
+      '<button class="btn" data-act="approve" data-id="' + j.id + '">Approve</button> ' +
+      '<button class="btn danger" data-act="reject" data-id="' + j.id + '">Reject</button></div>';
+  }).join("");
+}
+$("#waiting").addEventListener("click", async (e) => {
+  const act = e.target.dataset.act;
+  if (!act) return;
+  const r = await api("/api/" + act, {job_id: e.target.dataset.id, approver: $("#approver").value});
+  if (r.error) alert(r.error);
+  await loadApprovals(); integrity();
+});
+
+/* ---------- replay ---------- */
+async function loadReplay() {
+  const jobs = await api("/api/jobs");
+  const keep = $("#jobSel").value;
+  $("#jobSel").innerHTML = '<option value="">All events</option>' + jobs.map((j) =>
+    '<option value="' + j.id + '">Job #' + j.id + " (" + esc(j.task) + ", " + esc(j.state) + ")</option>").join("");
+  $("#jobSel").value = keep;
+  const log = await api("/api/log" + ($("#jobSel").value ? "?job_id=" + $("#jobSel").value : ""));
+  if (!log.length) { $("#logList").innerHTML = '<p class="muted">No events yet. Run a task first.</p>'; return; }
+  $("#logList").innerHTML = log.map((e) =>
+    "<details><summary>#" + e.id + " " + pill(e.decision) + " <b>" + esc(e.agent_id) + "</b> &rarr; " + esc(e.tool) + "</summary>" +
+    '<div class="kv"><b>Why it was decided:</b> ' + esc(e.reason) + "</div>" +
+    '<div class="kv"><b>Agent reasoning:</b> ' + esc(e.reasoning) + "</div>" +
+    '<div class="kv"><b>Arguments:</b> ' + esc(e.args) + "</div>" +
+    (e.output_preview ? '<div class="kv"><b>Output (masked):</b></div><pre>' + esc(e.output_preview) + "</pre>" : "") +
+    '<div class="muted">' + esc(e.time) + " | hash " + esc(e.hash.slice(0, 16)) + "...</div></details>").join("");
+}
+$("#jobSel").onchange = loadReplay;
+
+/* ---------- memory ---------- */
+async function loadMemory() {
+  const m = await api("/api/memory");
+  $("#memTable").innerHTML = table(m, [["team", "Team"], ["agent_id", "Written by"], ["key", "Key"], ["value", "Value"], ["updated_at", "Updated"]]);
+}
+
+function refresh(tab) {
+  integrity();
+  const active = tab || document.querySelector("section.active").id;
+  if (active === "directory") loadDirectory();
+  if (active === "run") loadRun();
+  if (active === "approvals") loadApprovals();
+  if (active === "replay") loadReplay();
+  if (active === "memory") loadMemory();
+}
+loadDirectory(); loadRun(); integrity();
+</script>
+</body>
+</html>
