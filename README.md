@@ -4,8 +4,9 @@ A governed network of agents. vlinder AI Agent Hackathon, Track 3.
 
 ## Run
 
-Python 3.9+ only, nothing to install.
+Python 3.9+ and one package.
 
+    pip install -r requirements.txt
     cd controltower
     python server.py        # open http://127.0.0.1:8000
     python tests.py
@@ -82,7 +83,11 @@ all-staff a welcome."
 - The server listens on 127.0.0.1 only. Do not expose it to a network.
 - The Shield uses pattern matching. A reworded attack can get past it; the
   permissions and approval step are the second line of defence.
-- The database is not encrypted at rest. Personal data is masked in logs and memory.
+- Memory values are encrypted with a key per team. Memory names, job history and
+  the log are not encrypted; personal data in the log is masked.
+- The memory keys sit in `controltower.db.memkeys` beside the database. This protects
+  a copied database file, not a copied folder. The Memory tab shows values decrypted.
+- Job history can hold a readable copy of a value an agent recalled.
 - Someone who controls the whole folder, including the log key, could rewrite history.
 - Badges live in one process; a real deployment would issue short-lived tokens.
 - Emails, payments and tickets are simulated.

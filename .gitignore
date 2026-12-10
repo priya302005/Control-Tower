@@ -5,3 +5,4 @@ __pycache__/
 *.db.key
 *.db.head
 approvers.json
+*.db.memkeys*
