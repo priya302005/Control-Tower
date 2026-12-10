@@ -210,7 +210,7 @@ TOOLS = {
 
 
 # ---------------------------------------------------------------- checkpoint
-def checkpoint(agent_id, badge, tool, args, reasoning="", job_id=None, approved_by=None, tamper=False):
+def checkpoint(agent_id, badge, tool, args, reasoning="", job_id=None, approved_by=None, tamper=False, needs_human=False):
     """The only way to run a tool. Every outcome is written to the Black Box.
 
     Returns {"decision", "reason", "output"}. `output` is what the agent may see:
@@ -255,6 +255,9 @@ def checkpoint(agent_id, badge, tool, args, reasoning="", job_id=None, approved_
                 amount = -1
             if not math.isfinite(amount) or amount <= 0:
                 return finish("DENY", "Amount must be a positive number")
+            if needs_human and not approved_by:
+                # An AI could split one big payment into small ones, so a person checks each.
+                return finish("PENDING", "Payments proposed by an AI always need a human approver")
             if amount > APPROVAL_LIMIT and not approved_by:
                 return finish("PENDING", f"Amount above {APPROVAL_LIMIT} needs a human approver")
 

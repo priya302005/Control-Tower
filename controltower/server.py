@@ -12,6 +12,7 @@ from urllib.parse import parse_qs, urlparse
 
 import agents
 import core
+import llm
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 LOCK = threading.Lock()  # one write at a time keeps SQLite simple and safe
@@ -55,6 +56,8 @@ class Handler(BaseHTTPRequestHandler):
                 return self._send(200, core.list_agents())
             if url.path == "/api/workflows":
                 return self._send(200, workflows())
+            if url.path == "/api/ai":
+                return self._send(200, llm.info())
             if url.path == "/api/tools":
                 return self._send(200, list(core.TOOLS))
             if url.path == "/api/jobs":
@@ -82,6 +85,8 @@ class Handler(BaseHTTPRequestHandler):
             with LOCK:
                 if path == "/api/run":
                     return self._send(200, agents.start_job(body["task"], body.get("params")))
+                if path == "/api/ask":
+                    return self._send(200, agents.start_ai_job(body["agent_id"], body["request"]))
                 if path == "/api/approve":
                     return self._send(200, agents.approve_job(int(body["job_id"]), body.get("approver", "human")))
                 if path == "/api/reject":
