@@ -13,6 +13,7 @@ from urllib.parse import parse_qs, urlparse
 import agents
 import core
 import llm
+import users
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 LOCK = threading.Lock()  # one write at a time keeps SQLite simple and safe
@@ -25,7 +26,7 @@ def workflows():
 
 
 class Handler(BaseHTTPRequestHandler):
-    def _send(self, code, payload, ctype="application/json"):
+    def _send(self, code, payload, ctype="application/json", headers=None):
         if isinstance(payload, bytes):
             body = payload
         else:
@@ -33,6 +34,8 @@ class Handler(BaseHTTPRequestHandler):
         self.send_response(code)
         self.send_header("Content-Type", ctype)
         self.send_header("Content-Length", str(len(body)))
+        for key, value in (headers or {}).items():
+            self.send_header(key, value)
         self.end_headers()
         self.wfile.write(body)
 
@@ -43,15 +46,57 @@ class Handler(BaseHTTPRequestHandler):
         # Blocks other websites from reaching this local server through DNS tricks.
         return self.headers.get("Host", "").split(":")[0] in ("127.0.0.1", "localhost")
 
+    def _current_user(self):
+        token = ""
+        for part in self.headers.get("Cookie", "").split(";"):
+            key, sep, value = part.strip().partition("=")
+            if key == "ct_session":
+                token = value
+                break
+        return users.get_session(token)
+
+    def _require_roles(self, allowed=None):
+        user = self._current_user()
+        if not user:
+            self._send(401, {"error": "Please sign in."})
+            return None
+        if allowed and user["role"] not in allowed:
+            self._send(403, {"error": "Your role does not have permission for this action."})
+            return None
+        return user
+
     def do_GET(self):
         if not self._local_host():
             return self._send(403, {"error": "forbidden host"})
         url = urlparse(self.path)
         q = parse_qs(url.query)
+        if url.path == "/login":
+            with open(os.path.join(HERE, "login.html"), "rb") as f:
+                return self._send(200, f.read(), "text/html; charset=utf-8")
+        if url.path in ("/", "/index.html"):
+            if not self._current_user():
+                self.send_response(302)
+                self.send_header("Location", "/login")
+                self.end_headers()
+                return
+            with open(os.path.join(HERE, "index.html"), "rb") as f:
+                return self._send(200, f.read(), "text/html; charset=utf-8")
+        if url.path == "/api/me":
+            user = self._current_user()
+            return self._send(200, user) if user else self._send(401, {"error": "Please sign in."})
+        allowed = {
+            "/api/agents": ("Admin", "Auditor"),
+            "/api/workflows": ("Admin",),
+            "/api/ai": ("Admin",),
+            "/api/tools": ("Admin",),
+            "/api/jobs": ("Admin", "HR", "Finance", "CFO", "Auditor"),
+            "/api/log": ("Admin", "Auditor"),
+            "/api/memory": ("Admin", "Auditor"),
+            "/api/integrity": ("Admin", "Auditor", "CFO"),
+        }
+        if url.path in allowed and not self._require_roles(allowed[url.path]):
+            return
         try:
-            if url.path in ("/", "/index.html"):
-                with open(os.path.join(HERE, "index.html"), "rb") as f:
-                    return self._send(200, f.read(), "text/html; charset=utf-8")
             if url.path == "/api/agents":
                 return self._send(200, core.list_agents())
             if url.path == "/api/workflows":
@@ -71,7 +116,7 @@ class Handler(BaseHTTPRequestHandler):
                 ok, bad = core.verify_chain()
                 return self._send(200, {"ok": ok, "bad_row": bad})
             return self._send(404, {"error": "not found"})
-        except Exception as e:  # never crash the server on a bad request
+        except Exception as e:
             return self._send(500, {"error": str(e)})
 
     def do_POST(self):
@@ -82,6 +127,33 @@ class Handler(BaseHTTPRequestHandler):
             n = int(self.headers.get("Content-Length", 0))
             body = json.loads(self.rfile.read(n) or b"{}")
             path = urlparse(self.path).path
+            if path == "/api/login":
+                token, error = users.authenticate(body.get("username", ""), body.get("password", ""))
+                if error:
+                    return self._send(401, {"error": error})
+                return self._send(200, {"ok": True}, headers={
+                    "Set-Cookie": f"ct_session={token}; HttpOnly; SameSite=Strict; Path=/; Max-Age={users.SESSION_SECONDS}"
+                })
+            if path == "/api/logout":
+                token = next((p.strip().split("=", 1)[1] for p in self.headers.get("Cookie", "").split(";")
+                              if p.strip().startswith("ct_session=")), "")
+                users.logout(token)
+                return self._send(200, {"ok": True}, headers={
+                    "Set-Cookie": "ct_session=; HttpOnly; SameSite=Strict; Path=/; Max-Age=0"
+                })
+            roles = {
+                "/api/run": ("Admin",),
+                "/api/ask": ("Admin",),
+                "/api/call": ("Admin",),
+                "/api/approve": ("CFO",),
+                "/api/reject": ("CFO",),
+                "/api/reset": ("Admin",),
+            }
+            if path in roles and not self._require_roles(roles[path]):
+                return
+            if path.startswith("/api/") and path not in ("/api/login", "/api/logout") and path not in roles:
+                if not self._require_roles():
+                    return
             with LOCK:
                 if path == "/api/run":
                     return self._send(200, agents.start_job(body["task"], body.get("params")))
@@ -121,6 +193,7 @@ def load_env():
 if __name__ == "__main__":
     load_env()
     core.setup()
+    users.setup()
     agents.start_worker()
     print(f"Control Tower dashboard: http://127.0.0.1:{PORT}   (Ctrl+C to stop)")
     ThreadingHTTPServer(("127.0.0.1", PORT), Handler).serve_forever()

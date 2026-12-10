@@ -1,0 +1,25 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Control Tower – Sign in</title>
+<style>
+:root{font-family:system-ui,sans-serif;color:#1c2230;background:#f4f6fa}*{box-sizing:border-box}
+body{margin:0;min-height:100vh;display:grid;place-items:center;padding:20px}
+.card{width:min(100%,390px);background:white;border:1px solid #e1e5ec;border-radius:12px;padding:28px;box-shadow:0 8px 30px #1c223015}
+h1{font-size:22px;margin:0 0 6px}p{color:#667085;font-size:14px;line-height:1.5}
+label{display:block;font-size:13px;margin:16px 0 6px;color:#475467}
+input{width:100%;padding:11px;border:1px solid #d0d5dd;border-radius:7px;font-size:15px}
+button{margin-top:20px;width:100%;padding:11px;background:#2b5aa8;color:white;border:0;border-radius:7px;font-size:15px;cursor:pointer}
+#error{color:#b42318;min-height:20px;font-size:13px;margin-top:12px}
+</style></head><body><main class="card">
+<h1>Control Tower</h1><p>Sign in with the account created by your administrator.</p>
+<form id="login"><label for="username">Username</label><input id="username" required autocomplete="username" autofocus>
+<label for="password">Password</label><input id="password" type="password" required autocomplete="current-password">
+<button type="submit">Sign in</button><div id="error" role="alert"></div></form></main>
+<script>
+document.querySelector("#login").addEventListener("submit",async(e)=>{
+ e.preventDefault();const error=document.querySelector("#error");error.textContent="";
+ const r=await fetch("/api/login",{method:"POST",headers:{"Content-Type":"application/json"},
+ body:JSON.stringify({username:document.querySelector("#username").value,password:document.querySelector("#password").value})});
+ const data=await r.json();if(r.ok){location.href="/";}else{error.textContent=data.error||"Sign in failed.";document.querySelector("#password").value="";}
+});
+</script></body></html>
