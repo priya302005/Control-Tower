@@ -52,6 +52,36 @@
   dialog { background:var(--card); color:var(--text); border:1px solid var(--line); border-radius:10px; padding:20px; min-width:300px; }
   .row { display:flex; gap:12px; flex-wrap:wrap; }
   .row > div { flex:1; min-width:180px; }
+
+/* Midnight command-center theme */
+:root{color-scheme:dark;--bg:#080d19;--card:#101a2b;--text:#edf3ff;--muted:#91a2bd;--line:#22324b;--accent:#718bff;--ok:#18c995;--deny:#ff647c;--block:#ffb454;--pend:#a78bfa}
+body{min-height:100vh;background:radial-gradient(ellipse at 75% -15%,#1b3260 0,transparent 42%),var(--bg);color:var(--text);font-family:Inter,ui-sans-serif,system-ui,-apple-system,Segoe UI,sans-serif}
+header{position:sticky;top:0;z-index:5;background:#0b1424ed;border-bottom:1px solid #263854;backdrop-filter:blur(18px);padding:18px 30px}
+header h1{font-size:20px;letter-spacing:-.04em;font-weight:750}header small{font-size:11px;letter-spacing:.04em;margin-top:4px;color:#8194b4}
+nav{padding:14px 30px 0;gap:7px;border-bottom:1px solid var(--line);background:#0b1424}
+nav button{border:1px solid transparent;border-radius:9px 9px 0 0;padding:11px 15px;font-weight:600;transition:.18s}
+nav button:hover{background:#17253d;color:#eaf0ff}nav button.active{background:#172641;color:#a9bbff;border:1px solid #2b4267;border-bottom:2px solid #7892ff}
+main{max-width:1440px;padding:28px 30px 70px}
+.card{background:linear-gradient(145deg,#142137,#101a2b 62%);border:1px solid #293c5b;border-radius:16px;padding:22px;margin-bottom:18px;box-shadow:0 14px 36px #0003}
+h2{font-size:17px;font-weight:700;letter-spacing:-.02em;margin-bottom:16px}
+table{font-size:13px}th{color:#8ea3c4;letter-spacing:.09em}th,td{padding:12px 13px;border-bottom:1px solid #263650}
+tr:hover td{background:#182640}
+label{font-size:12px;font-weight:650;color:#a9bad5;margin:13px 0 6px}
+input,select{max-width:520px;background:#0b1526;border:1px solid #304563;border-radius:9px;padding:11px 13px;color:#eef4ff;outline:none}
+input:focus,select:focus{border-color:#829aff;box-shadow:0 0 0 3px #7892ff22}
+button.btn{background:linear-gradient(135deg,#718bff,#5869e8);border-radius:9px;padding:10px 16px;font-weight:700;box-shadow:0 6px 18px #5368e833;transition:transform .15s,filter .15s}
+button.btn:hover{filter:brightness(1.12);transform:translateY(-1px)}
+button.btn.secondary{background:#17253b;border:1px solid #344966;color:#dce7fa;box-shadow:none}
+button.btn.danger{background:linear-gradient(135deg,#ed6278,#c83c60)}
+.pill{padding:4px 10px;letter-spacing:.02em}.ALLOW,.APPROVED,.done{background:#087d61}.DENY,.failed,.REJECTED,.rejected{background:#a8324c}.BLOCKED{background:#a85b20}.PENDING,.waiting_approval{background:#6549ad}
+.msg{border-radius:10px;background:#13243b;padding:13px 15px}.msg.good{border-color:#168b6b}.msg.bad{border-color:#a8324c}
+pre{background:#091322;border:1px solid #263b59;border-radius:10px;padding:14px;color:#bcd0ef}
+details{background:#111f33;border-color:#2b3f5d;border-radius:10px;padding:12px}
+dialog{background:#101a2b;border:1px solid #3a5071;border-radius:16px;box-shadow:0 24px 80px #0009}
+.muted{color:#91a2bd}
+#signedIn{padding:8px 12px;border:1px solid #2b3e5a;background:#142239;border-radius:999px;color:#c4d3ec}
+@media(max-width:700px){header{padding:14px 16px}nav{padding:10px 12px;overflow-x:auto;flex-wrap:nowrap}nav button{white-space:nowrap}main{padding:18px 14px 50px}}
+
 </style>
 </head>
 <body>
