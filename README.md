@@ -46,6 +46,14 @@ tools. The fixed workflows need no model and are repeatable. Both go through the
 same Checkpoint. The model gets only that agent's tools and only masked data, and
 every payment it proposes waits for a person. All data is fictitious.
 
+## Agent handoffs
+
+In AI mode an agent can ask another one for help (`can_ask` in `data.py`). The
+request passes through the Checkpoint, the helper uses its own badge and tools,
+and a helper cannot pass the work on again. Try `hr-agent` with:
+"Employee E003 joins today. Ask IT for a laptop ticket and ask Comms to email
+all-staff a welcome."
+
 ## Track 3 requirements
 
 | Requirement | Where | Try it |

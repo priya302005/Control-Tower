@@ -4,14 +4,14 @@ data.py - demo data. Every person, number and address here is FICTITIOUS.
 
 # Agent Directory: publish a new agent by adding an entry here.
 AGENTS = [
-    {"id": "hr-agent", "name": "HR Assistant", "team": "hr", "owner": "People Team", "version": "1.2.0",
+    {"id": "hr-agent", "name": "HR Assistant", "team": "hr", "owner": "People Team", "version": "1.3.0", "can_ask": ["it-agent", "comms-agent"],
      "description": "Looks up employee records and keeps HR notes.",
-     "allowed_tools": ["get_employee", "read_document", "remember", "recall"],
-     "scopes": ["employee:read", "docs:read", "memory:rw", "pii:read"]},
-    {"id": "finance-agent", "name": "Finance Assistant", "team": "finance", "owner": "Finance Team", "version": "2.0.1",
+     "allowed_tools": ["get_employee", "read_document", "remember", "recall", "ask_agent"],
+     "scopes": ["employee:read", "docs:read", "memory:rw", "pii:read", "agents:ask"]},
+    {"id": "finance-agent", "name": "Finance Assistant", "team": "finance", "owner": "Finance Team", "version": "2.1.0", "can_ask": ["comms-agent"],
      "description": "Payroll lookups, expense payments and vendor checks.",
-     "allowed_tools": ["get_payroll", "pay_expense", "get_vendor_quote", "read_document", "remember", "recall"],
-     "scopes": ["payroll:read", "payments:write", "vendor:read", "docs:read", "memory:rw"]},
+     "allowed_tools": ["get_payroll", "pay_expense", "get_vendor_quote", "read_document", "remember", "recall", "ask_agent"],
+     "scopes": ["payroll:read", "payments:write", "vendor:read", "docs:read", "memory:rw", "agents:ask"]},
     {"id": "it-agent", "name": "IT Helpdesk", "team": "it", "owner": "IT Operations", "version": "1.0.3",
      "description": "Opens IT tickets such as laptop and account setup.",
      "allowed_tools": ["create_ticket", "remember", "recall"],
