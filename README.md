@@ -10,6 +10,18 @@ Python 3.9+ only, nothing to install.
     python server.py        # open http://127.0.0.1:8000
     python tests.py
 
+## Turn on the AI agent
+
+Create a free API key at https://console.groq.com, then set it in the same
+terminal before starting the server (Windows PowerShell):
+
+    $env:LLM_API_KEY = "paste-your-key"
+    python server.py
+
+On macOS or Linux use `export LLM_API_KEY=paste-your-key`. Never commit the key.
+To use another OpenAI-compatible service, also set `LLM_URL` and `LLM_MODEL`.
+A local Ollama model needs no key: `LLM_URL=http://localhost:11434/v1`.
+
 ## How it fits together
 
     Dashboard (index.html) -> server.py -> agents.py (background runner)
@@ -19,8 +31,10 @@ Python 3.9+ only, nothing to install.
                                                |
                                       tools / data / memory -> Black Box
 
-The agents are rule-based workflows (no LLM), so the demo is repeatable and needs
-no API key. All data is fictitious.
+There are two ways to run an agent. "Ask an AI agent" lets a model choose the
+tools. The fixed workflows need no model and are repeatable. Both go through the
+same Checkpoint. The model gets only that agent's tools and only masked data, and
+every payment it proposes waits for a person. All data is fictitious.
 
 ## Track 3 requirements
 
@@ -53,3 +67,6 @@ no API key. All data is fictitious.
 - Someone who controls the whole folder, including the log key, could rewrite history.
 - Badges live in one process; a real deployment would issue short-lived tokens.
 - Emails, payments and tickets are simulated.
+- The AI can choose the wrong tool or give a wrong answer. Only the permissions,
+  Shield and approval step are enforced by code.
+- Masking is pattern based, so names and unusual formats still reach the model.

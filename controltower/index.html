@@ -77,6 +77,15 @@
 
   <section id="run">
     <div class="card">
+      <h2>Ask an AI agent</h2>
+      <p class="muted" id="aiInfo"></p>
+      <label for="aiAgent">Agent</label><select id="aiAgent"></select>
+      <label for="aiText">Request</label>
+      <input id="aiText" value="Read the vendor_invoice document and pay it for employee E001">
+      <button class="btn" id="aiBtn">Ask</button>
+      <div id="aiOut"></div>
+    </div>
+    <div class="card">
       <h2>Run a workflow (background runner)</h2>
       <label for="wf">Workflow</label>
       <select id="wf"></select>
@@ -155,7 +164,8 @@ async function integrity() {
   el.textContent = r.ok ? "Black Box: intact" : "Black Box: TAMPERED at row " + r.bad_row;
 }
 $("#reset").onclick = async () => {
-  following = 0;
+  for (const box in following) delete following[box];
+  $("#aiOut").innerHTML = "";
   await api("/api/reset", {});
   $("#runOut").innerHTML = ""; $("#callOut").innerHTML = "";
   refresh(); 
@@ -171,7 +181,13 @@ async function loadDirectory() {
     ["tools", "Allowed tools", (a) => a.allowed_tools.join(", ")],
     ["scopes", "Scopes", (a) => a.scopes.join(", ")],
   ]);
-  $("#ag").innerHTML = agentsList.map((a) => '<option value="' + esc(a.id) + '">' + esc(a.id) + "</option>").join("");
+  const all = (await api("/api/agents")).map((a) => '<option value="' + esc(a.id) + '">' + esc(a.id) + "</option>").join("");
+  for (const id of ["#ag", "#aiAgent"]) {
+    const keep = $(id).value;
+    $(id).innerHTML = all;
+    if (keep) $(id).value = keep;
+    else if (id === "#aiAgent") $(id).value = "finance-agent";
+  }
 }
 
 $("#search").oninput = loadDirectory;
@@ -184,6 +200,9 @@ async function loadRun() {
   $("#wf").innerHTML = WF.map((w) => '<option value="' + esc(w.id) + '">' + esc(w.title) + "</option>").join("");
   if (keep) $("#wf").value = keep;
   renderParams();
+  const ai = await api("/api/ai");
+  $("#aiInfo").textContent = ai.configured ? "Model: " + ai.model + ". Every tool call still passes the Checkpoint."
+    : "AI is not set up. Set LLM_API_KEY and restart the server (see README).";
   const tools = await api("/api/tools");
   $("#tl").innerHTML = tools.map((t) => "<option>" + esc(t) + "</option>").join("");
 }
@@ -204,8 +223,14 @@ function showJob(job) {
   let h = '<div class="msg ' + cls + '">Job #' + job.id + " " + pill(job.state) + "<br>" + esc(note) + "</div>";
   for (const out of Object.values(job.context.results || {}))
     h += "<pre>" + esc(JSON.stringify(out, null, 2)) + "</pre>";
+  if (job.context.answer) h += '<div class="msg"><b>AI answer:</b> ' + esc(job.context.answer) + "</div>";
   return h;
 }
+$("#aiBtn").onclick = async () => {
+  const job = await api("/api/ask", {agent_id: $("#aiAgent").value, request: $("#aiText").value});
+  if (job.error) { $("#aiOut").innerHTML = '<div class="msg bad">' + esc(job.error) + "</div>"; integrity(); return; }
+  follow(job, "#aiOut");
+};
 $("#runBtn").onclick = async () => {
   const params = {};
   document.querySelectorAll("[data-param]").forEach((i) => (params[i.dataset.param] = i.value));
@@ -214,15 +239,15 @@ $("#runBtn").onclick = async () => {
   follow(job);
 };
 /* Poll a background job until it stops (finished, failed or waiting for a human). */
-let following = 0;
-async function follow(job) {
-  following = job.id;
-  while (job && following === job.id) {
-    $("#runOut").innerHTML = showJob(job);
+const following = {};
+async function follow(job, box = "#runOut") {
+  following[box] = job.id;
+  while (job && following[box] === job.id) {
+    $(box).innerHTML = showJob(job);
     integrity();
     if (job.state !== "queued" && job.state !== "running") return;
     await new Promise((done) => setTimeout(done, 500));
-    job = (await api("/api/jobs")).find((j) => j.id === following);
+    job = (await api("/api/jobs")).find((j) => j.id === following[box]);
   }
 }
 $("#callBtn").onclick = async () => {
