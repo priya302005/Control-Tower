@@ -206,6 +206,8 @@ TOOLS = {
                    "run": lambda a, g: {"to": a["to"], "status": "sent (simulated)"}},
     "remember": {"scope": "memory:rw", "args": ["key", "value"], "run": _remember},
     "recall": {"scope": "memory:rw", "args": ["key"], "run": _recall},
+    "ask_agent": {"scope": "agents:ask", "args": ["agent", "task"],
+                  "run": lambda a, g: {"handed_to": a["agent"]}},
 }
 
 
@@ -239,6 +241,8 @@ def checkpoint(agent_id, badge, tool, args, reasoning="", job_id=None, approved_
             return finish("DENY", "Args must be plain text or numbers")
         if find_injection(args):
             return finish("BLOCKED", "Shield: hidden instruction found in the arguments")
+        if tool == "ask_agent" and args["agent"] not in agent.get("can_ask", []):
+            return finish("DENY", f"{agent_id} is not allowed to ask {args['agent']}")
 
         if tool == "send_email":
             to = str(args["to"]).strip().lower()
