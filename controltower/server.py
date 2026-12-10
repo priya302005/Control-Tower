@@ -105,7 +105,21 @@ class Handler(BaseHTTPRequestHandler):
             return self._send(500, {"error": str(e)})
 
 
+def load_env():
+    """Reads KEY=value lines from a .env file beside this script. Real environment variables win."""
+    path = os.path.join(HERE, ".env")
+    if not os.path.exists(path):
+        return
+    with open(path, encoding="utf-8") as f:
+        for line in f:
+            line = line.strip()
+            if line and not line.startswith("#") and "=" in line:
+                key, value = line.split("=", 1)
+                os.environ.setdefault(key.strip(), value.strip().strip("\"'"))
+
+
 if __name__ == "__main__":
+    load_env()
     core.setup()
     agents.start_worker()
     print(f"Control Tower dashboard: http://127.0.0.1:{PORT}   (Ctrl+C to stop)")
