@@ -14,6 +14,7 @@ import agents
 import core
 import llm
 import users
+import permissions
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 LOCK = threading.Lock()  # one write at a time keeps SQLite simple and safe
@@ -84,19 +85,29 @@ class Handler(BaseHTTPRequestHandler):
         if url.path == "/api/me":
             user = self._current_user()
             return self._send(200, user) if user else self._send(401, {"error": "Please sign in."})
-        allowed = {
-            "/api/agents": ("Admin", "Auditor"),
-            "/api/workflows": ("Admin",),
-            "/api/ai": ("Admin",),
-            "/api/tools": ("Admin",),
-            "/api/jobs": ("Admin", "HR", "Finance", "CFO", "Auditor"),
-            "/api/log": ("Admin", "Auditor"),
-            "/api/memory": ("Admin", "Auditor"),
-            "/api/integrity": ("Admin", "Auditor", "CFO"),
-        }
-        if url.path in allowed and not self._require_roles(allowed[url.path]):
-            return
+        if url.path in permissions.GET_PERMISSIONS:
+            user = self._require_roles(permissions.GET_PERMISSIONS[url.path])
+            if not user:
+                return
+        elif url.path.startswith("/api/") and url.path not in ("/api/me",):
+            return self._send(404, {"error": "not found"})
         try:
+            if url.path == "/api/capabilities":
+                role = self._current_user()["role"]
+                return self._send(200, {"role": role, "permissions": {
+                    "users": role == "Admin",
+                    "agents": role in ("Admin", "Auditor"),
+                    "run_agents": role == "Admin",
+                    "approvals": role == "CFO",
+                    "audit": role in ("Admin", "Auditor"),
+                    "memory": role in ("Admin", "Auditor"),
+                    "finance_review": role in ("Finance", "CFO"),
+                    "leave_review": role == "HR",
+                }})
+            if url.path == "/api/users":
+                with users._connect() as con:
+                    rows = con.execute("SELECT id, username, display_name, role, created_at FROM users ORDER BY id").fetchall()
+                return self._send(200, [dict(row) for row in rows])
             if url.path == "/api/agents":
                 return self._send(200, core.list_agents())
             if url.path == "/api/workflows":
@@ -141,20 +152,16 @@ class Handler(BaseHTTPRequestHandler):
                 return self._send(200, {"ok": True}, headers={
                     "Set-Cookie": "ct_session=; HttpOnly; SameSite=Strict; Path=/; Max-Age=0"
                 })
-            roles = {
-                "/api/run": ("Admin",),
-                "/api/ask": ("Admin",),
-                "/api/call": ("Admin",),
-                "/api/approve": ("CFO",),
-                "/api/reject": ("CFO",),
-                "/api/reset": ("Admin",),
-            }
-            if path in roles and not self._require_roles(roles[path]):
+            if path not in permissions.POST_PERMISSIONS:
+                return self._send(404, {"error": "not found"})
+            user = self._require_roles(permissions.POST_PERMISSIONS[path])
+            if not user:
                 return
-            if path.startswith("/api/") and path not in ("/api/login", "/api/logout") and path not in roles:
-                if not self._require_roles():
-                    return
             with LOCK:
+                if path == "/api/users":
+                    users.create_user(body.get("username", ""), body.get("display_name", ""),
+                                      body.get("role", ""), body.get("password", ""))
+                    return self._send(201, {"ok": True})
                 if path == "/api/run":
                     return self._send(200, agents.start_job(body["task"], body.get("params")))
                 if path == "/api/ask":
