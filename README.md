@@ -11,6 +11,20 @@ Python 3.9+ and one package.
     python server.py        # open http://127.0.0.1:8000
     python tests.py
 
+## Create human user accounts (do this first)
+
+The dashboard now requires a human account. From the `controltower` folder, run:
+
+    python create_user.py
+
+Enter a username, display name, one of `Admin`, `Employee`, `HR`, `Finance`, `CFO`, or `Auditor`, and a password of at least 8 characters. Repeat the command for each account. There is no public sign-up page; only someone with local access to the project can create accounts. User password hashes are stored in SQLite.
+
+Sign in at http://127.0.0.1:8000/login. Admin accounts can run agents and workflows; CFO accounts can access the approval queue; Auditor accounts can view the agent directory, audit replay and memory. Employee, HR and Finance accounts can sign in, but their request forms are not included in this first step.
+
+Run authentication tests with:
+
+    python user_tests.py
+
 ## Set the approver password (do this first)
 
     cd controltower
