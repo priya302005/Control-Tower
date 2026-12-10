@@ -49,6 +49,7 @@
   summary { cursor:pointer; font-size:14px; display:flex; gap:10px; align-items:center; flex-wrap:wrap; }
   .kv { font-size:13px; margin:6px 0; } .kv b { color:var(--muted); font-weight:600; }
   .muted { color:var(--muted); font-size:13px; }
+  dialog { background:var(--card); color:var(--text); border:1px solid var(--line); border-radius:10px; padding:20px; min-width:300px; }
   .row { display:flex; gap:12px; flex-wrap:wrap; }
   .row > div { flex:1; min-width:180px; }
 </style>
@@ -108,8 +109,10 @@
   <section id="approvals">
     <div class="card">
       <h2>Jobs waiting for a human</h2>
-      <label for="approver">Your name (approver)</label>
-      <input id="approver" value="CFO">
+      <label for="approver">Approver</label>
+      <select id="approver"><option>CFO</option><option>Finance Manager</option></select>
+      <label for="password">Password</label>
+      <input id="password" type="password" autocomplete="current-password">
       <div id="waiting" style="margin-top:12px"></div>
     </div>
   </section>
@@ -127,6 +130,18 @@
     <div class="card"><h2>Long-term memory (scoped per team)</h2><div id="memTable"></div></div>
   </section>
 </main>
+
+<dialog id="resetBox">
+  <h2>Reset demo data?</h2>
+  <p class="muted">This erases all jobs, memory and the Black Box.</p>
+  <label for="resetName">Approver</label>
+  <select id="resetName"><option>CFO</option><option>Finance Manager</option></select>
+  <label for="resetPass">Password</label>
+  <input id="resetPass" type="password" autocomplete="current-password">
+  <div id="resetOut"></div>
+  <button class="btn danger" id="resetOk">Reset</button>
+  <button class="btn secondary" id="resetCancel">Cancel</button>
+</dialog>
 
 <script>
 const $ = (s) => document.querySelector(s);
@@ -163,12 +178,16 @@ async function integrity() {
   el.className = "pill " + (r.ok ? "ALLOW" : "DENY");
   el.textContent = r.ok ? "Black Box: intact" : "Black Box: TAMPERED at row " + r.bad_row;
 }
-$("#reset").onclick = async () => {
+$("#reset").onclick = () => { $("#resetPass").value = ""; $("#resetOut").innerHTML = ""; $("#resetBox").showModal(); };
+$("#resetCancel").onclick = () => $("#resetBox").close();
+$("#resetOk").onclick = async () => {
+  const r = await api("/api/reset", {approver: $("#resetName").value, password: $("#resetPass").value});
+  $("#resetPass").value = "";
+  if (r.error) { $("#resetOut").innerHTML = '<div class="msg bad">' + esc(r.error) + "</div>"; integrity(); return; }
   for (const box in following) delete following[box];
-  $("#aiOut").innerHTML = "";
-  await api("/api/reset", {});
-  $("#runOut").innerHTML = ""; $("#callOut").innerHTML = "";
-  refresh(); 
+  $("#aiOut").innerHTML = ""; $("#runOut").innerHTML = ""; $("#callOut").innerHTML = "";
+  $("#resetBox").close();
+  refresh();
 };
 
 /* ---------- directory ---------- */
@@ -277,7 +296,7 @@ async function loadApprovals() {
 $("#waiting").addEventListener("click", async (e) => {
   const act = e.target.dataset.act;
   if (!act) return;
-  const r = await api("/api/" + act, {job_id: e.target.dataset.id, approver: $("#approver").value});
+  const r = await api("/api/" + act, {job_id: e.target.dataset.id, approver: $("#approver").value, password: $("#password").value});
   if (r.error) alert(r.error);
   await loadApprovals(); integrity();
 });

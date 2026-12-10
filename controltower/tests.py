@@ -7,10 +7,15 @@ import unittest
 
 os.environ["CT_DB"] = os.path.join(tempfile.mkdtemp(), "test.db")
 os.environ["STEP_DELAY"] = "0"
+os.environ["CT_APPROVERS"] = os.path.join(os.path.dirname(os.environ["CT_DB"]), "approvers.json")
 
 import agents
+import auth
 import core
 import llm
+
+PASSWORD = "test-only-password"
+auth.set_password("CFO", PASSWORD)
 
 
 class ControlTowerTests(unittest.TestCase):
@@ -49,18 +54,46 @@ class ControlTowerTests(unittest.TestCase):
         job = self.run_job("expense")
         self.assertEqual(job["state"], "waiting_approval")
         core.setup()                                   # simulate a restart
-        agents.approve_job(job["id"], "CFO")
+        agents.approve_job(job["id"], "CFO", PASSWORD)
         agents.run_pending()
         self.assertEqual(core.get_job(job["id"])["state"], "done")
         with self.assertRaises(ValueError):            # an approval works once
-            agents.approve_job(job["id"], "CFO")
+            agents.approve_job(job["id"], "CFO", PASSWORD)
 
     def test_reject_and_wrong_approver(self):
         job = self.run_job("expense")
         with self.assertRaises(ValueError):
-            agents.approve_job(job["id"], "finance-agent")
-        agents.reject_job(job["id"], "CFO")
+            agents.approve_job(job["id"], "finance-agent", PASSWORD)
+        agents.reject_job(job["id"], "CFO", PASSWORD)
         self.assertEqual(core.get_job(job["id"])["state"], "rejected")
+
+    def test_wrong_password_cannot_approve(self):
+        auth._fails.clear()
+        job = self.run_job("expense")
+        with self.assertRaises(ValueError):
+            agents.approve_job(job["id"], "CFO", "guess")
+        self.assertEqual(core.get_job(job["id"])["state"], "waiting_approval")
+        self.assertNotIn("guess", str(core.get_log()))
+
+    def test_repeated_guesses_are_locked_out(self):
+        auth._fails.clear()
+        for _ in range(auth.MAX_FAILS):
+            auth.check("CFO", "guess")
+        self.assertIn("Too many", auth.check("CFO", PASSWORD))
+        auth._fails.clear()
+
+    def test_reset_needs_password(self):
+        auth._fails.clear()
+        self.run_job("onboard")
+        with self.assertRaises(ValueError):
+            agents.reset("CFO", "")
+        self.assertTrue(core.get_log())
+        agents.reset("CFO", PASSWORD)
+        self.assertEqual(core.get_log(), [])
+
+    def test_password_is_not_stored(self):
+        with open(auth.PATH) as f:
+            self.assertNotIn(PASSWORD, f.read())
 
     def test_bad_amounts(self):
         for amount in ("nan", "inf", "-5", "abc"):
@@ -158,7 +191,7 @@ class AIAgentTests(unittest.TestCase):
         job = self.ask("finance-agent", "Pay 100 to E001",
                        call("pay_expense", employee_id="E001", amount="100"), {"content": "Paid."})
         self.assertEqual(job["state"], "waiting_approval")
-        agents.approve_job(job["id"], "CFO")
+        agents.approve_job(job["id"], "CFO", PASSWORD)
         agents.run_pending()
         self.assertEqual(core.get_job(job["id"])["context"]["answer"], "Paid.")
         self.assertTrue(core.verify_chain()[0])

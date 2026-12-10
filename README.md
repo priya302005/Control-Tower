@@ -10,6 +10,16 @@ Python 3.9+ only, nothing to install.
     python server.py        # open http://127.0.0.1:8000
     python tests.py
 
+## Set the approver password (do this first)
+
+    cd controltower
+    python set_password.py CFO
+
+You type it twice and it stays hidden. Only a salted hash is saved, in
+`approvers.json`, which Git ignores. It is needed to approve or reject a payment
+and to reset the demo data. Five wrong tries lock that approver for a minute.
+For the second approver: `python set_password.py Finance Manager`.
+
 ## Turn on the AI agent
 
 Create a free API key at https://console.groq.com, then set it in the same
@@ -59,7 +69,8 @@ every payment it proposes waits for a person. All data is fictitious.
 
 ## Limitations (prototype)
 
-- The dashboard has no login. The approver name is typed, not verified.
+- Approvals and reset need a password. Viewing the dashboard and running tasks do not.
+- The password crosses plain HTTP, which is acceptable only on 127.0.0.1.
 - The server listens on 127.0.0.1 only. Do not expose it to a network.
 - The Shield uses pattern matching. A reworded attack can get past it; the
   permissions and approval step are the second line of defence.
