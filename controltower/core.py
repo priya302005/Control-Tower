@@ -2,7 +2,7 @@
 core.py - the infrastructure every agent has to go through.
 
 Agent Directory, Agent Badges, Checkpoint, Shield, Black Box and Long-term Memory.
-Standard library only.
+Needs the `cryptography` package for memory encryption.
 """
 import hashlib
 import hmac
@@ -18,6 +18,7 @@ from contextlib import closing
 from datetime import datetime, timezone
 
 import data
+import vault
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 DB_PATH = os.environ.get("CT_DB", os.path.join(HERE, "controltower.db"))
@@ -43,6 +44,15 @@ def _execute(sql, params=()):
             return con.execute(sql, params).lastrowid
 
 
+def _memory_keys():
+    return DB_PATH + ".memkeys"
+
+
+def _save_memory(team, agent_id, key, value, verb="REPLACE"):
+    _execute(f"INSERT OR {verb} INTO memory VALUES(?,?,?,?,?)",
+             (team, agent_id, key, vault.encrypt(_memory_keys(), team, key, value), now()))
+
+
 def now():
     return datetime.now(timezone.utc).isoformat(timespec="seconds")
 
@@ -63,13 +73,20 @@ def setup():
             _BADGES[a["id"]] = secrets.token_hex(16)
             _execute("INSERT OR REPLACE INTO agents VALUES(?,?,?)",
                      (a["id"], json.dumps(a), _sha(_BADGES[a["id"]])))
+        # Encrypt rows left by an older version. Only on the first run with encryption,
+        # so plain text slipped into the database later is never accepted.
+        if not os.path.exists(_memory_keys()):
+            for r in _query("SELECT * FROM memory"):
+                if not r["value"].startswith(vault.PREFIX):
+                    _save_memory(r["team"], r["agent_id"], r["key"], r["value"])
         for team, agent_id, key, value in data.SEED_MEMORY:
-            _execute("INSERT OR IGNORE INTO memory VALUES(?,?,?,?,?)", (team, agent_id, key, value, now()))
+            if not _query("SELECT 1 FROM memory WHERE team=? AND key=?", (team, key)):
+                _save_memory(team, agent_id, key, value, "IGNORE")
 
 
 def reset_db():
     with LOCK:
-        for path in (DB_PATH, DB_PATH + ".key", DB_PATH + ".head"):
+        for path in (DB_PATH, DB_PATH + ".key", DB_PATH + ".head", _memory_keys()):
             if os.path.exists(path):
                 os.remove(path)
         setup()
@@ -179,14 +196,14 @@ def _read_document(a, agent):
 
 def _remember(a, agent):
     # The team comes from the agent's identity, never from the arguments.
-    _execute("INSERT OR REPLACE INTO memory VALUES(?,?,?,?,?)",
-             (agent["team"], agent["id"], str(a["key"]), mask(str(a["value"])), now()))
+    _save_memory(agent["team"], agent["id"], str(a["key"]), mask(str(a["value"])))
     return {"saved": a["key"], "team": agent["team"]}
 
 
 def _recall(a, agent):
     rows = _query("SELECT value FROM memory WHERE team=? AND key=?", (agent["team"], str(a["key"])))
-    return {"key": a["key"], "value": rows[0]["value"] if rows else None}
+    value = vault.decrypt(_memory_keys(), agent["team"], str(a["key"]), rows[0]["value"]) if rows else None
+    return {"key": a["key"], "value": value}
 
 
 TOOLS = {
@@ -304,6 +321,11 @@ def _mac(text):
 
 
 def append_log(job_id, agent_id, tool, args, decision, reason, reasoning="", output=None):
+    # Memory is encrypted, so the log must not keep a readable copy of it.
+    if tool == "remember" and isinstance(args, dict) and "value" in args:
+        args = {**args, "value": "[kept in encrypted memory]"}
+    if tool == "recall" and isinstance(output, dict) and output.get("value") is not None:
+        output = {**output, "value": "[read from encrypted memory]"}
     with LOCK:
         entry = [now(), job_id, mask(str(agent_id)), mask(str(tool)), json.dumps(mask(args), default=str),
                  decision, mask(str(reason)), mask(str(reasoning)),
@@ -343,7 +365,13 @@ def get_log(job_id=None):
 
 
 def list_memory():
-    return _query("SELECT * FROM memory ORDER BY team, key")
+    rows = _query("SELECT * FROM memory ORDER BY team, key")
+    for r in rows:
+        try:
+            r["value"] = vault.decrypt(_memory_keys(), r["team"], r["key"], r["value"])
+        except ValueError as e:
+            r["value"] = str(e)
+    return rows
 
 
 # ---------------------------------------------------------------- jobs (storage only)

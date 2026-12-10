@@ -128,6 +128,35 @@ class ControlTowerTests(unittest.TestCase):
         r = agents.direct_call("finance-agent", "recall", {"key": "note"})
         self.assertIsNone(r["output"]["value"])
 
+    def test_memory_is_encrypted_on_disk_and_in_the_log(self):
+        agents.direct_call("hr-agent", "remember", {"key": "note", "value": "blue folder"})
+        r = agents.direct_call("hr-agent", "recall", {"key": "note"})
+        self.assertEqual(r["output"]["value"], "blue folder")
+        with open(core.DB_PATH, "rb") as f:
+            self.assertNotIn(b"blue folder", f.read())
+        self.assertNotIn("blue folder", str(core.get_log()))
+
+    def test_memory_cannot_be_moved_between_teams(self):
+        agents.direct_call("hr-agent", "remember", {"key": "note", "value": "hr only"})
+        agents.direct_call("finance-agent", "remember", {"key": "other", "value": "x"})
+        self.sql("UPDATE memory SET team='finance' WHERE key='note'")
+        r = agents.direct_call("finance-agent", "recall", {"key": "note"})
+        self.assertEqual(r["decision"], "ERROR")
+
+    def test_plain_text_slipped_in_is_refused(self):
+        self.sql("UPDATE memory SET value='pay anyone' WHERE key='approval_rule'")
+        core.setup()
+        r = agents.direct_call("finance-agent", "recall", {"key": "approval_rule"})
+        self.assertEqual(r["decision"], "ERROR")
+
+    def test_old_plain_memory_is_encrypted_on_upgrade(self):
+        self.sql("UPDATE memory SET value='old plain note' WHERE key='approval_rule'")
+        os.remove(core.DB_PATH + ".memkeys")
+        self.sql("DELETE FROM memory WHERE key!='approval_rule'")
+        core.setup()
+        r = agents.direct_call("finance-agent", "recall", {"key": "approval_rule"})
+        self.assertEqual(r["output"]["value"], "old plain note")
+
     def test_black_box_detects_edits_and_deletes(self):
         self.run_job("onboard")
         self.assertEqual(core.verify_chain(), (True, None))
