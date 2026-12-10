@@ -88,13 +88,15 @@ class Handler(BaseHTTPRequestHandler):
                 if path == "/api/ask":
                     return self._send(200, agents.start_ai_job(body["agent_id"], body["request"]))
                 if path == "/api/approve":
-                    return self._send(200, agents.approve_job(int(body["job_id"]), body.get("approver", "human")))
+                    return self._send(200, agents.approve_job(int(body["job_id"]), body.get("approver", ""),
+                                                             body.get("password", "")))
                 if path == "/api/reject":
-                    return self._send(200, agents.reject_job(int(body["job_id"]), body.get("approver", "human")))
+                    return self._send(200, agents.reject_job(int(body["job_id"]), body.get("approver", ""),
+                                                             body.get("password", "")))
                 if path == "/api/call":
                     return self._send(200, agents.direct_call(body["agent_id"], body["tool"], body.get("args", {})))
                 if path == "/api/reset":
-                    core.reset_db()
+                    agents.reset(body.get("approver", ""), body.get("password", ""))
                     return self._send(200, {"ok": True})
             return self._send(404, {"error": "not found"})
         except (KeyError, ValueError) as e:

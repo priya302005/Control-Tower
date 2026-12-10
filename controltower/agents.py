@@ -10,11 +10,11 @@ import os
 import threading
 import time
 
+import auth
 import core
 import llm
 
 STEP_DELAY = float(os.environ.get("STEP_DELAY", "1"))   # makes background work visible
-APPROVERS = {"CFO", "Finance Manager"}
 _wake = threading.Event()
 
 
@@ -289,18 +289,18 @@ def start_worker():
     threading.Thread(target=loop, daemon=True).start()
 
 
-def _decide(job_id, approver, approve):
+def _decide(job_id, approver, password, approve):
     approver = str(approver).strip()
+    refused = auth.check(approver, password)       # slow on purpose, so outside the lock
     with core.LOCK:
         job = core.get_job(job_id)
         if not job or job["state"] != "waiting_approval":
             raise ValueError("That job is not waiting for approval")
         ctx = job["context"]
         pending = ctx["pending"]
-        if approver not in APPROVERS:
-            core.append_log(job_id, approver, pending["tool"], pending["args"], "DENY",
-                            "Not an authorised approver")
-            raise ValueError("Only these people can decide: " + ", ".join(sorted(APPROVERS)))
+        if refused:
+            core.append_log(job_id, approver, pending["tool"], pending["args"], "DENY", refused)
+            raise ValueError(refused)
         core.append_log(job_id, approver, pending["tool"], pending["args"],
                         "APPROVED" if approve else "REJECTED", "Human decision")
         if approve:
@@ -314,12 +314,21 @@ def _decide(job_id, approver, approve):
     return core.public_job(job)
 
 
-def approve_job(job_id, approver="human"):
-    return _decide(job_id, approver, True)
+def approve_job(job_id, approver, password):
+    return _decide(job_id, approver, password, True)
 
 
-def reject_job(job_id, approver="human"):
-    return _decide(job_id, approver, False)
+def reject_job(job_id, approver, password):
+    return _decide(job_id, approver, password, False)
+
+
+def reset(approver, password):
+    """Wiping data also wipes the Black Box, so it needs an approver's password."""
+    refused = auth.check(str(approver).strip(), password)
+    if refused:
+        core.append_log(None, approver, "reset", {}, "DENY", refused)
+        raise ValueError(refused)
+    core.reset_db()
 
 
 def direct_call(agent_id, tool, args):
