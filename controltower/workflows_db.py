@@ -94,47 +94,8 @@ def setup():
 
 
 def seed_demo_data():
+    """Ensure operational tables and default settings exist without inserting fake sample records."""
     setup()
-    now = core.now()
-    with core.LOCK:
-        with closing(_connect()) as con, con:
-            _seed_if_empty(con, now)
-
-
-def _seed_if_empty(con, now):
-    if con.execute("SELECT COUNT(*) FROM leave_requests").fetchone()[0] == 0:
-        sample_leaves = [
-            ("asha", "Asha Demo", "E001", "Engineering", "Annual", "2026-12-21", "2026-12-23", 3,
-             "Year-end family trip", "pending_hr", "", ""),
-            ("meena", "Meena Test", "E003", "Design", "WFH", "2026-12-14", "2026-12-15", 2,
-             "Quiet sprint focus days", "approved", "hr_lead", "Approved by HR"),
-        ]
-        for row in sample_leaves:
-            con.execute(
-                "INSERT INTO leave_requests(employee_username, employee_name, employee_id, department, "
-                "leave_type, start_date, end_date, days, reason, status, reviewed_by, review_note, "
-                "created_at, updated_at) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
-                (*row, now, now),
-            )
-    if con.execute("SELECT COUNT(*) FROM expense_claims").fetchone()[0] == 0:
-        sample_expenses = [
-            ("asha", "Asha Demo", "E001", "Engineering", "Equipment", "Keychron India", 14500.0,
-             "BILL-2026-884", "Ergonomic mechanical keyboard for workstation", "submitted",
-             "", "", "", ""),
-            ("meena", "Meena Test", "E003", "Design", "Vendor", "CloudRender Studio", 78000.0,
-             "INV-4492", "Annual design workstation & GPU cloud license", "pending_cfo",
-             "finance_ops", "Invoice verified against PO-119; escalated above limit", "", ""),
-            ("ravi", "Ravi Sample", "E002", "Finance", "Travel", "IndiGo Corporate", 22400.0,
-             "BILL-2026-731", "Client audit travel flight and hotel", "paid",
-             "finance_ops", "Receipt verified and settled", "", ""),
-        ]
-        for row in sample_expenses:
-            con.execute(
-                "INSERT INTO expense_claims(employee_username, employee_name, employee_id, department, "
-                "category, merchant, amount, bill_ref, description, status, finance_by, finance_note, "
-                "cfo_by, cfo_note, created_at, updated_at) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
-                (*row, now, now),
-            )
 
 
 # ---------------------------------------------------------------- settings
@@ -184,32 +145,41 @@ def update_settings(updates, user):
 
 
 # ---------------------------------------------------------------- employee info
+def _users_table_exists(con):
+    return bool(con.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='users'").fetchone())
+
+
+def _display_emp_id(user_row):
+    emp_id = (user_row.get("employee_id") or "").strip()
+    return emp_id if emp_id else f"U{int(user_row['id']):03d}"
+
+
 def get_employee_profile(user):
     setup()
-    emp_id = user.get("employee_id") or ""
-    record = dict(data.EMPLOYEES[emp_id]) if emp_id in data.EMPLOYEES else {}
+    emp_id = (user.get("employee_id") or "").strip()
+    fallback_emp = f"U{int(user['id']):03d}" if user.get("id") else "UNLINKED"
     allowance = int(float(get_settings().get("annual_leave_allowance", "24")))
     with closing(_connect()) as con:
         used_days = con.execute(
             "SELECT COALESCE(SUM(days), 0) FROM leave_requests "
-            "WHERE employee_username=? AND status='approved'",
+            "WHERE LOWER(employee_username)=LOWER(?) AND status='approved'",
             (user["username"],),
         ).fetchone()[0]
         pending_leaves = con.execute(
-            "SELECT COUNT(*) FROM leave_requests WHERE employee_username=? AND status='pending_hr'",
+            "SELECT COUNT(*) FROM leave_requests WHERE LOWER(employee_username)=LOWER(?) AND status='pending_hr'",
             (user["username"],),
         ).fetchone()[0]
         total_claimed = con.execute(
-            "SELECT COALESCE(SUM(amount), 0) FROM expense_claims WHERE employee_username=?",
+            "SELECT COALESCE(SUM(amount), 0) FROM expense_claims WHERE LOWER(employee_username)=LOWER(?)",
             (user["username"],),
         ).fetchone()[0]
     return {
         "username": user["username"],
         "display_name": user["display_name"],
         "role": user["role"],
-        "department": record.get("department", user.get("department", "General")),
-        "employee_id": emp_id or "UNLINKED",
-        "email": record.get("email", f"{user['username']}@example.com"),
+        "department": user.get("department", "General") or "General",
+        "employee_id": emp_id or fallback_emp,
+        "email": f"{user['username'].lower()}@example.com",
         "leave_allowance": allowance,
         "leave_used": int(used_days),
         "leave_remaining": max(0, allowance - int(used_days)),
@@ -223,13 +193,38 @@ def list_hr_employees():
     allowance = int(float(get_settings().get("annual_leave_allowance", "24")))
     with closing(_connect()) as con:
         rows = con.execute(
-            "SELECT employee_id, employee_username, SUM(CASE WHEN status='approved' THEN days ELSE 0 END) AS used "
-            "FROM leave_requests GROUP BY employee_id, employee_username"
+            "SELECT LOWER(employee_username) AS uname, "
+            "SUM(CASE WHEN status='approved' THEN days ELSE 0 END) AS used "
+            "FROM leave_requests GROUP BY LOWER(employee_username)"
         ).fetchall()
-    used_by_emp = {r["employee_id"]: int(r["used"] or 0) for r in rows if r["employee_id"]}
+        used_by_user = {r["uname"]: int(r["used"] or 0) for r in rows if r["uname"]}
+        user_rows = []
+        if _users_table_exists(con):
+            user_rows = [
+                dict(r) for r in con.execute(
+                    "SELECT id, username, display_name, role, department, employee_id, active "
+                    "FROM users ORDER BY id"
+                ).fetchall()
+            ]
+    if user_rows:
+        employees = []
+        for u in user_rows:
+            used = used_by_user.get(u["username"].lower(), 0)
+            employees.append({
+                "employee_id": _display_emp_id(u),
+                "username": u["username"],
+                "name": u["display_name"],
+                "role": u["role"],
+                "department": u["department"] or "General",
+                "email": f"{u['username'].lower()}@example.com",
+                "active": bool(u["active"]),
+                "leave_allowance": allowance,
+                "leave_used": used,
+                "leave_remaining": max(0, allowance - used),
+            })
+        return employees
     employees = []
     for emp_id, info in sorted(data.EMPLOYEES.items()):
-        used = used_by_emp.get(emp_id, 0)
         employees.append({
             "employee_id": emp_id,
             "name": info["name"],
@@ -237,10 +232,47 @@ def list_hr_employees():
             "email": info["email"],
             "phone": core.mask({"phone": info["phone"]})["phone"],
             "leave_allowance": allowance,
-            "leave_used": used,
-            "leave_remaining": max(0, allowance - used),
+            "leave_used": 0,
+            "leave_remaining": allowance,
         })
     return employees
+
+
+def list_finance_payroll():
+    """Return masked payroll view built from real user accounts when present."""
+    setup()
+    with closing(_connect()) as con:
+        user_rows = []
+        if _users_table_exists(con):
+            user_rows = [
+                dict(r) for r in con.execute(
+                    "SELECT id, username, display_name, role, department, employee_id, active "
+                    "FROM users WHERE active=1 ORDER BY id"
+                ).fetchall()
+            ]
+    if user_rows:
+        return [
+            {
+                "employee_id": _display_emp_id(u),
+                "username": u["username"],
+                "name": u["display_name"],
+                "role": u["role"],
+                "department": u["department"] or "General",
+                "salary": "***",
+                "bank_account": "***",
+            }
+            for u in user_rows
+        ]
+    return [
+        {
+            "employee_id": eid,
+            "name": data.EMPLOYEES[eid]["name"],
+            "department": data.EMPLOYEES[eid]["department"],
+            "salary": "***",
+            "bank_account": "***",
+        }
+        for eid in sorted(data.PAYROLL)
+    ]
 
 
 # ---------------------------------------------------------------- leave requests
@@ -404,6 +436,10 @@ def finance_process_expense(user, claim_id, action, note=""):
     if action not in ("process", "escalate", "reject"):
         raise ValueError("Action must be 'process', 'escalate', or 'reject'.")
     note = core.mask(str(note or "").strip()[:300])
+    if core.find_injection(note):
+        core.append_log(None, _actor(user), "expense.finance", {"claim_id": int(claim_id)},
+                        "BLOCKED", "Shield: hidden instruction found in finance note")
+        raise ValueError("Shield blocked note: suspicious instruction detected.")
     limit = get_approval_limit()
     now = core.now()
     with core.LOCK:
@@ -443,6 +479,10 @@ def cfo_decide_expense(user, claim_id, decision, note=""):
     if decision not in ("approved", "rejected"):
         raise ValueError("Decision must be 'approved' or 'rejected'.")
     note = core.mask(str(note or "").strip()[:300])
+    if core.find_injection(note):
+        core.append_log(None, _actor(user), "expense.cfo", {"claim_id": int(claim_id)},
+                        "BLOCKED", "Shield: hidden instruction found in CFO note")
+        raise ValueError("Shield blocked note: suspicious instruction detected.")
     now = core.now()
     with core.LOCK:
         with closing(_connect()) as con, con:
@@ -477,8 +517,18 @@ def cfo_report():
     approved_total = sum(c["amount"] for c in claims if c["status"] in approved_statuses)
     pending_cfo_total = sum(c["amount"] for c in claims if c["status"] == "pending_cfo")
     submitted_total = sum(c["amount"] for c in claims if c["status"] == "submitted")
+    dept_names = list(DEPARTMENT_BUDGETS)
+    with closing(_connect()) as con:
+        if _users_table_exists(con):
+            for r in con.execute("SELECT DISTINCT department FROM users").fetchall():
+                if r["department"] and r["department"] not in dept_names:
+                    dept_names.append(r["department"])
+    for c in claims:
+        if c["department"] and c["department"] not in dept_names:
+            dept_names.append(c["department"])
     by_dept = {}
-    for dept, budget in DEPARTMENT_BUDGETS.items():
+    for dept in dept_names:
+        budget = DEPARTMENT_BUDGETS.get(dept, 80000)
         spent = sum(c["amount"] for c in claims if c["department"] == dept and c["status"] in approved_statuses)
         pending = sum(c["amount"] for c in claims if c["department"] == dept and c["status"] in ("submitted", "pending_cfo"))
         by_dept[dept] = {"department": dept, "budget": budget, "spent": spent, "pending": pending}

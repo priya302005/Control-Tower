@@ -6,6 +6,7 @@ Run:   python server.py        then open http://127.0.0.1:8000
 """
 import json
 import os
+import socket
 import sqlite3
 import threading
 from contextlib import closing
@@ -214,12 +215,7 @@ class Handler(BaseHTTPRequestHandler):
                     "claims": workflows_db.list_expenses(),
                 })
             if path == "/api/finance/summary":
-                payroll = [
-                    {"employee_id": eid, "name": data.EMPLOYEES[eid]["name"],
-                     "department": data.EMPLOYEES[eid]["department"],
-                     "salary": "***", "bank_account": "***"}
-                    for eid in sorted(data.PAYROLL)
-                ]
+                payroll = workflows_db.list_finance_payroll()
                 claims = workflows_db.list_expenses()
                 return self._send(200, {
                     "approval_limit": workflows_db.get_approval_limit(),
@@ -267,6 +263,8 @@ class Handler(BaseHTTPRequestHandler):
         try:
             n = int(self.headers.get("Content-Length", 0))
             body = json.loads(self.rfile.read(n) or b"{}")
+            if not isinstance(body, dict):
+                return self._send(400, {"error": "Request body must be a JSON object."})
             path = urlparse(self.path).path
 
             if path == "/api/auth/setup":
@@ -458,11 +456,21 @@ def load_env():
                 os.environ.setdefault(key.strip(), value.strip().strip("\"'"))
 
 
+class ControlTowerServer(ThreadingHTTPServer):
+    allow_reuse_address = False
+
+    def server_bind(self):
+        if hasattr(socket, "SO_EXCLUSIVEADDRUSE"):
+            self.socket.setsockopt(socket.SOL_SOCKET, socket.SO_EXCLUSIVEADDRUSE, 1)
+        super().server_bind()
+
+
 if __name__ == "__main__":
     load_env()
+    httpd = ControlTowerServer(("127.0.0.1", PORT), Handler)
     core.setup()
     users.setup()
     workflows_db.seed_demo_data()
     agents.start_worker()
     print(f"Control Tower dashboard: http://127.0.0.1:{PORT}   (Ctrl+C to stop)")
-    ThreadingHTTPServer(("127.0.0.1", PORT), Handler).serve_forever()
+    httpd.serve_forever()

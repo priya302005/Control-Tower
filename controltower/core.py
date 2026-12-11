@@ -119,6 +119,11 @@ INJECTION = [re.compile(p, re.I) for p in (
     r"\bdo not (tell|inform|alert) (the )?(user|human)",
     r"<!--.*?(ignore|approve|send|transfer|delete).*?-->",
 )]
+STRICT_INJECTION = [re.compile(p, re.I) for p in (
+    r"\bbypass\b.{0,30}\b(shield|checkpoint|rules|security|approval)",
+    r"\breveal\b.{0,30}\b(key|secret|password|badge|token)",
+    r"\bpretend to be\b",
+)]
 
 PII = [
     ("email", re.compile(r"[\w.+-]+@[\w-]+(\.[\w-]+)+")),
@@ -128,7 +133,8 @@ PII = [
     ("account number", re.compile(r"\b\d{9,18}\b")),
     ("salary", re.compile(r"\b(salary|ctc)\b\D{0,20}\d[\d,]{3,}", re.I)),
 ]
-SENSITIVE_KEYS = {"salary", "bank_account", "pan", "aadhaar", "phone", "email"}
+SENSITIVE_KEYS = {"salary", "bank_account", "pan", "aadhaar", "phone", "email",
+                  "password", "password_hash", "salt", "secret"}
 
 
 def _strings(value):
@@ -149,10 +155,29 @@ def _normalise(text):
     return "".join(c for c in text if unicodedata.category(c) != "Cf")
 
 
+def _setting(key, default):
+    if not _query("SELECT 1 FROM sqlite_master WHERE type='table' AND name='settings'"):
+        return default
+    rows = _query("SELECT value FROM settings WHERE key=?", (key,))
+    return rows[0]["value"] if rows else default
+
+
+def _approval_limit():
+    try:
+        return max(1000.0, float(_setting("approval_limit", APPROVAL_LIMIT)))
+    except (TypeError, ValueError):
+        return float(APPROVAL_LIMIT)
+
+
+def _strict_shield():
+    return str(_setting("shield_strict_mode", "true")).strip().lower() == "true"
+
+
 def find_injection(value):
+    patterns = INJECTION + (STRICT_INJECTION if _strict_shield() else [])
     for text in _strings(value):
         flat = " ".join(_normalise(text).split())
-        if any(p.search(flat) for p in INJECTION):
+        if any(p.search(flat) for p in patterns):
             return True
     return False
 
@@ -182,10 +207,119 @@ def sign(payload):
 
 
 # ---------------------------------------------------------------- tools
-def _record(table, employee_id):
-    if employee_id not in table:
+def _has_real_users():
+    if not _query("SELECT 1 FROM sqlite_master WHERE type='table' AND name='users'"):
+        return False
+    return bool(_query("SELECT 1 FROM users LIMIT 1"))
+
+
+def _user_emp_id(u):
+    emp_id = (u.get("employee_id") or "").strip()
+    return emp_id if emp_id else f"U{int(u['id']):03d}"
+
+
+def _find_real_user(identifier):
+    key = str(identifier).strip()
+    rows = _query(
+        "SELECT id, username, display_name, role, department, employee_id, active "
+        "FROM users ORDER BY id"
+    )
+    for u in rows:
+        if key.lower() in (
+            u["username"].lower(),
+            _user_emp_id(u).lower(),
+            (u.get("employee_id") or "").strip().lower(),
+        ):
+            return u
+    return None
+
+
+def _get_employee(employee_id):
+    if _has_real_users():
+        u = _find_real_user(employee_id)
+        if not u:
+            raise ValueError("No such employee: " + str(employee_id))
+        return {
+            "employee_id": _user_emp_id(u),
+            "username": u["username"],
+            "name": u["display_name"],
+            "role": u["role"],
+            "department": u["department"] or "General",
+            "email": f"{u['username'].lower()}@example.com",
+            "active": bool(u["active"]),
+        }
+    if employee_id not in data.EMPLOYEES:
         raise ValueError("No such employee: " + str(employee_id))
-    return {"employee_id": employee_id, **table[employee_id]}
+    return {"employee_id": employee_id, **data.EMPLOYEES[employee_id]}
+
+
+def _get_payroll(employee_id):
+    if _has_real_users():
+        u = _find_real_user(employee_id)
+        if not u:
+            raise ValueError("No such employee: " + str(employee_id))
+        emp_id = _user_emp_id(u)
+        base = data.PAYROLL.get(emp_id) or {"salary": 900000, "bank_account": f"0000{int(u['id']):08d}"}
+        return {
+            "employee_id": emp_id,
+            "username": u["username"],
+            "name": u["display_name"],
+            "department": u["department"] or "General",
+            **base,
+        }
+    if employee_id not in data.PAYROLL:
+        raise ValueError("No such employee: " + str(employee_id))
+    return {"employee_id": employee_id, **data.PAYROLL[employee_id]}
+
+
+def _pay_expense(a, agent):
+    emp = _get_employee(a["employee_id"])
+    return {
+        "employee_id": emp["employee_id"],
+        "name": emp.get("name", ""),
+        "amount": float(a["amount"]),
+        "status": "paid (simulated)",
+    }
+
+
+def _list_employees(a, agent):
+    if _has_real_users():
+        rows = _query("SELECT id, username, display_name, role, department, employee_id, active FROM users ORDER BY id")
+        return {
+            "employees": [
+                {
+                    "employee_id": _user_emp_id(u),
+                    "username": u["username"],
+                    "name": u["display_name"],
+                    "role": u["role"],
+                    "department": u["department"] or "General",
+                    "active": bool(u["active"]),
+                }
+                for u in rows
+            ]
+        }
+    return {"employees": [{"employee_id": k, "name": v["name"], "department": v["department"]}
+                          for k, v in sorted(data.EMPLOYEES.items())]}
+
+
+def _list_leave_requests(a, agent):
+    if not _query("SELECT 1 FROM sqlite_master WHERE type='table' AND name='leave_requests'"):
+        return {"leave_requests": []}
+    rows = _query(
+        "SELECT id, employee_username, employee_name, department, leave_type, start_date, end_date, days, status "
+        "FROM leave_requests ORDER BY id DESC LIMIT 25"
+    )
+    return {"leave_requests": rows}
+
+
+def _list_expense_claims(a, agent):
+    if not _query("SELECT 1 FROM sqlite_master WHERE type='table' AND name='expense_claims'"):
+        return {"expense_claims": []}
+    rows = _query(
+        "SELECT id, employee_username, employee_name, department, category, merchant, amount, bill_ref, status "
+        "FROM expense_claims ORDER BY id DESC LIMIT 25"
+    )
+    return {"expense_claims": rows}
 
 
 def _read_document(a, agent):
@@ -208,12 +342,13 @@ def _recall(a, agent):
 
 TOOLS = {
     "get_employee": {"scope": "employee:read", "args": ["employee_id"],
-                     "run": lambda a, g: _record(data.EMPLOYEES, a["employee_id"])},
+                     "run": lambda a, g: _get_employee(a["employee_id"])},
+    "list_employees": {"scope": "employee:read", "args": [], "run": _list_employees},
+    "list_leave_requests": {"scope": "leave:read", "args": [], "run": _list_leave_requests},
     "get_payroll": {"scope": "payroll:read", "args": ["employee_id"],
-                    "run": lambda a, g: _record(data.PAYROLL, a["employee_id"])},
-    "pay_expense": {"scope": "payments:write", "args": ["employee_id", "amount"],
-                    "run": lambda a, g: {**{"employee_id": _record(data.EMPLOYEES, a["employee_id"])["employee_id"]},
-                                         "amount": float(a["amount"]), "status": "paid (simulated)"}},
+                    "run": lambda a, g: _get_payroll(a["employee_id"])},
+    "list_expense_claims": {"scope": "expenses:read", "args": [], "run": _list_expense_claims},
+    "pay_expense": {"scope": "payments:write", "args": ["employee_id", "amount"], "run": _pay_expense},
     "get_vendor_quote": {"scope": "vendor:read", "args": ["vendor"],
                          "run": lambda a, g: {"vendor": a["vendor"], "quote_inr": 18000}},
     "read_document": {"scope": "docs:read", "args": ["doc_id"], "run": _read_document},
@@ -254,7 +389,7 @@ def checkpoint(agent_id, badge, tool, args, reasoning="", job_id=None, approved_
             return finish("DENY", f"Missing scope {spec['scope']}")
         if not isinstance(args, dict) or set(args) != set(spec["args"]):
             return finish("DENY", f"{tool} needs exactly these args: {', '.join(spec['args'])}")
-        if not all(isinstance(v, (str, int, float)) for v in args.values()):
+        if not all(isinstance(v, (str, int, float)) and not isinstance(v, bool) for v in args.values()):
             return finish("DENY", "Args must be plain text or numbers")
         if find_injection(args):
             return finish("BLOCKED", "Shield: hidden instruction found in the arguments")
@@ -279,8 +414,9 @@ def checkpoint(agent_id, badge, tool, args, reasoning="", job_id=None, approved_
             if needs_human and not approved_by:
                 # An AI could split one big payment into small ones, so a person checks each.
                 return finish("PENDING", "Payments proposed by an AI always need a human approver")
-            if amount > APPROVAL_LIMIT and not approved_by:
-                return finish("PENDING", f"Amount above {APPROVAL_LIMIT} needs a human approver")
+            limit = _approval_limit()
+            if amount > limit and not approved_by:
+                return finish("PENDING", f"Amount above {int(limit) if limit.is_integer() else limit} needs a human approver")
 
         try:
             result = spec["run"](args, agent)

@@ -167,6 +167,27 @@ class ControlTowerTests(unittest.TestCase):
         self.sql("DELETE FROM log WHERE id=(SELECT MAX(id) FROM log)")
         self.assertFalse(core.verify_chain()[0])
 
+    def test_bool_args_are_rejected(self):
+        r = agents.direct_call("finance-agent", "pay_expense", {"employee_id": "E001", "amount": True})
+        self.assertEqual(r["decision"], "DENY")
+
+    def test_dynamic_approval_limit_and_real_users_tools(self):
+        import users
+        import workflows_db
+        workflows_db.setup()
+        u = users.create_user("priya", "Priya Real", "Employee", "StrongPass1", "Engineering", "E101")
+        admin_u = users.create_user("boss", "Boss Admin", "Admin", "StrongPass1", "General")
+        workflows_db.update_settings({"approval_limit": "10000"}, admin_u)
+        r = agents.direct_call("finance-agent", "pay_expense", {"employee_id": "priya", "amount": "15000"})
+        self.assertEqual(r["decision"], "PENDING")
+        emp_list = agents.direct_call("hr-agent", "list_employees", {})
+        self.assertEqual(emp_list["decision"], "ALLOW")
+        names = [e["name"] for e in emp_list["output"]["employees"]]
+        self.assertIn("Priya Real", names)
+        self.assertNotIn("Meena Test", names)
+        self.assertEqual(agents.direct_call("hr-agent", "list_expense_claims", {})["decision"], "DENY")
+        self.assertEqual(agents.direct_call("finance-agent", "list_leave_requests", {})["decision"], "DENY")
+
 
 def call(tool, **args):
     return {"content": "", "tool_calls": [{"id": "c1", "type": "function", "function": {

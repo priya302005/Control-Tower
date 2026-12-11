@@ -119,7 +119,11 @@ ARG_HELP = {"employee_id": "Employee ID such as E001", "amount": "Amount in INR,
             "body": "Email text with no personal data", "value": "Text to store",
             "key": "Memory key, e.g. approval_rule or onboarding_rule",
             "agent": "Which agent to ask", "task": "What you need done, with any IDs and no personal data"}
-TOOL_HELP = {"get_employee": "Look up an employee record", "get_payroll": "Look up payroll details",
+TOOL_HELP = {"get_employee": "Look up an employee record by ID or username",
+             "list_employees": "List all employees in the organization",
+             "list_leave_requests": "List employee leave requests and statuses",
+             "get_payroll": "Look up payroll details",
+             "list_expense_claims": "List submitted and processed expense claims",
              "pay_expense": "Pay an expense claim", "get_vendor_quote": "Get a vendor's price",
              "read_document": "Read a company document", "create_ticket": "Open an IT ticket",
              "send_email": "Send an internal email", "remember": "Save a note for your team",
@@ -201,7 +205,7 @@ def run_ai_step(job_id):
     # The model call is slow, so it happens outside the lock.
     try:
         reply, error = llm.chat(ctx["messages"], tool_schemas(agent, bool(ctx.get("parent")))), None
-    except RuntimeError as e:
+    except Exception as e:
         reply, error = None, str(e)
 
     with core.LOCK:
@@ -221,6 +225,7 @@ def run_ai_step(job_id):
         ctx["queue"] = list(calls)
         if not calls:
             answer = core.mask(message["content"])
+            model_reasoning = core.mask(str(reply.get("reasoning") or ""))[:400]
             if ctx.get("parent"):
                 # A helper's answer is just another tool output, so the Shield checks it.
                 if core.find_injection(answer):
@@ -228,13 +233,14 @@ def run_ai_step(job_id):
                     core.append_log(job_id, ctx["agent"], "ai.answer", {}, "BLOCKED", reason)
                     return _fail(job, reason)
                 core.append_log(job_id, ctx["agent"], "ai.answer", {}, "ALLOW",
-                                "Answer returned to " + ctx["parent"]["agent"], output=answer)
+                                "Answer returned to " + ctx["parent"]["agent"],
+                                reasoning=model_reasoning, output=answer)
                 _hand_back(ctx, answer)
             else:
                 ctx["answer"] = answer
                 job["state"] = "done"
                 core.append_log(job_id, ctx["agent"], "ai.answer", {}, "ALLOW", "Final answer",
-                                output=answer)
+                                reasoning=model_reasoning, output=answer)
         core.save_job(job)
         return job["state"] == "running"
 
@@ -261,7 +267,8 @@ def _run_tool_call(job, agent):
     call = ctx["queue"][0]
     tool = call.get("function", {}).get("name", "")
     try:
-        args = json.loads(call["function"]["arguments"] or "{}")
+        raw_args = call["function"]["arguments"]
+        args = dict(raw_args) if isinstance(raw_args, dict) else json.loads(raw_args or "{}")
         why = str(args.pop("reason", ""))
     except (ValueError, KeyError, TypeError, AttributeError):
         args, why = None, ""

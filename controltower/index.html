@@ -583,8 +583,9 @@
         <div class="card" id="hrOnboardCard">
           <div class="card-head"><h2>Onboard New Joiner (HR → IT → Comms)</h2></div>
           <p class="muted">Triggers the governed multi-agent onboarding workflow through the Checkpoint.</p>
-          <label for="hrEmpId">Employee ID</label>
-          <input id="hrEmpId" value="E003">
+          <label for="hrEmpId">Employee ID or Username</label>
+          <input id="hrEmpId" list="hrEmpOptions" placeholder="Select or enter employee ID/username">
+          <datalist id="hrEmpOptions"></datalist>
           <button class="btn" id="hrOnboardBtn" style="margin-top:12px">Run Onboarding Workflow</button>
           <div id="hrOnboardOut"></div>
         </div>
@@ -610,7 +611,7 @@
           <div class="card-head"><h2>Run Finance Expense Agent Workflow</h2></div>
           <p class="muted">Runs the background <code>finance-agent</code> payment workflow (pauses above limit for CFO).</p>
           <div class="form-row">
-            <div><label for="finWfEmp">Employee ID</label><input id="finWfEmp" value="E001"></div>
+            <div><label for="finWfEmp">Employee ID or Username</label><input id="finWfEmp" list="finEmpOptions" placeholder="Select or enter ID/username"><datalist id="finEmpOptions"></datalist></div>
             <div><label for="finWfAmt">Amount (INR)</label><input id="finWfAmt" value="75000"></div>
           </div>
           <button class="btn" id="finWfBtn" style="margin-top:12px">Run Expense Workflow</button>
@@ -728,6 +729,11 @@
           <button class="btn" id="callBtn" style="margin-top:12px">Execute via Checkpoint</button>
           <div id="callOut"></div>
         </div>
+
+        <div class="card">
+          <div class="card-head"><h2>Recent Agent Jobs (Background Runner)</h2></div>
+          <div class="table-wrap" id="adminJobsTable"></div>
+        </div>
       </div>
     </section>
 
@@ -790,9 +796,9 @@
           </form>
         </div>
         <div class="card">
-          <div class="card-head"><h2>Demo Data &amp; Black Box Reset</h2></div>
-          <p class="muted">Resets jobs, team memory, and the Black Box ledger while preserving user accounts. Requires an approver password.</p>
-          <button class="btn danger" id="openResetBtn">Reset Demo Data...</button>
+          <div class="card-head"><h2>Operational Data &amp; Black Box Reset</h2></div>
+          <p class="muted">Clears jobs, leave requests, expense claims, team memory, and the Black Box ledger while preserving user accounts. Requires an approver password.</p>
+          <button class="btn danger" id="openResetBtn">Reset Operational Data...</button>
         </div>
       </div>
     </section>
@@ -808,8 +814,8 @@
 </div>
 
 <dialog id="resetBox">
-  <h2 style="margin:0 0 8px">Reset Demo Data?</h2>
-  <p class="muted">Erases jobs, memory, and Black Box logs. User accounts stay intact.</p>
+  <h2 style="margin:0 0 8px">Reset Operational Data?</h2>
+  <p class="muted">Erases jobs, leave requests, expense claims, memory, and Black Box logs. User accounts stay intact.</p>
   <label for="resetName">Approver</label>
   <select id="resetName"><option>CFO</option><option>Finance Manager</option></select>
   <label for="resetPass">Approver Password</label>
@@ -1138,19 +1144,24 @@ async function loadHR() {
     const filtered = emps.filter((e) => JSON.stringify(e).toLowerCase().includes(q));
     $("#hrEmpTable").innerHTML = renderTable(filtered, [
       { label: "ID", html: (r) => `<code>${esc(r.employee_id)}</code>` },
-      { label: "Name", key: "name" },
+      { label: "Name", html: (r) => `<b>${esc(r.name)}</b>` + (r.username ? ` <span class="muted">(@${esc(r.username)})</span>` : "") },
+      { label: "Role", html: (r) => r.role ? `<span class="role-badge">${esc(r.role)}</span>` : "-" },
       { label: "Dept", key: "department" },
       { label: "Email", key: "email" },
-      { label: "Phone", key: "phone" },
       { label: "Leave Left", html: (r) => `${r.leave_remaining} / ${r.leave_allowance}d` },
     ]);
   };
   renderEmps();
   $("#hrSearch").oninput = renderEmps;
+  if ($("#hrEmpOptions")) {
+    $("#hrEmpOptions").innerHTML = emps.map((e) => `<option value="${esc(e.employee_id)}">${esc(e.name)} (${esc(e.department)})</option>`).join("");
+    if (!$("#hrEmpId").value && emps.length) $("#hrEmpId").value = emps[0].employee_id;
+  }
 }
 
 window.decideLeave = async (id, decision) => {
-  const note = prompt(`Optional HR note for ${decision} leave #${id}:`, "") ?? "";
+  const note = prompt(`Optional HR note for ${decision} leave #${id}:`, "");
+  if (note === null) return;
   const r = await api("/api/hr/leave/decide", { leave_id: id, decision, note });
   if (r.error) return showToast(r.error, "bad");
   showToast(`Leave #${id} ${decision}.`);
@@ -1158,9 +1169,13 @@ window.decideLeave = async (id, decision) => {
 };
 
 $("#hrOnboardBtn").onclick = async () => {
-  const job = await api("/api/run", { task: "onboard", params: { employee_id: $("#hrEmpId").value } });
-  if (job.error) return showToast(job.error, "bad");
-  follow(job, "#hrOnboardOut");
+  const btn = $("#hrOnboardBtn");
+  btn.disabled = true;
+  try {
+    const job = await api("/api/run", { task: "onboard", params: { employee_id: $("#hrEmpId").value } });
+    if (job.error) return showToast(job.error, "bad");
+    follow(job, "#hrOnboardOut");
+  } finally { btn.disabled = false; }
 };
 
 /* ---------- FINANCE OPERATIONS ---------- */
@@ -1199,15 +1214,20 @@ async function loadFinance() {
 
   $("#finPayrollTable").innerHTML = renderTable(sum.payroll, [
     { label: "ID", html: (r) => `<code>${esc(r.employee_id)}</code>` },
-    { label: "Name", key: "name" },
+    { label: "Name", html: (r) => `<b>${esc(r.name)}</b>` + (r.role ? ` <span class="muted">(${esc(r.role)})</span>` : "") },
     { label: "Dept", key: "department" },
     { label: "Salary", key: "salary" },
     { label: "Bank", key: "bank_account" },
   ]);
+  if ($("#finEmpOptions")) {
+    $("#finEmpOptions").innerHTML = (sum.payroll || []).map((e) => `<option value="${esc(e.employee_id)}">${esc(e.name)} (${esc(e.department)})</option>`).join("");
+    if (!$("#finWfEmp").value && sum.payroll?.length) $("#finWfEmp").value = sum.payroll[0].employee_id;
+  }
 }
 
 window.processExpense = async (id, action) => {
-  const note = prompt(`Verification note for claim #${id} (${action}):`, action === "escalate" ? "Bill verified; escalated above limit" : "Bill verified") ?? "";
+  const note = prompt(`Verification note for claim #${id} (${action}):`, action === "escalate" ? "Bill verified; escalated above limit" : "Bill verified");
+  if (note === null) return;
   const r = await api("/api/finance/expenses/process", { claim_id: id, action, note });
   if (r.error) return showToast(r.error, "bad");
   showToast(`Claim #${id} updated (${action}).`);
@@ -1215,9 +1235,13 @@ window.processExpense = async (id, action) => {
 };
 
 $("#finWfBtn").onclick = async () => {
-  const job = await api("/api/run", { task: "expense", params: { employee_id: $("#finWfEmp").value, amount: $("#finWfAmt").value } });
-  if (job.error) return showToast(job.error, "bad");
-  follow(job, "#finWfOut");
+  const btn = $("#finWfBtn");
+  btn.disabled = true;
+  try {
+    const job = await api("/api/run", { task: "expense", params: { employee_id: $("#finWfEmp").value, amount: $("#finWfAmt").value } });
+    if (job.error) return showToast(job.error, "bad");
+    follow(job, "#finWfOut");
+  } finally { btn.disabled = false; }
 };
 
 /* ---------- CFO EXECUTIVE SUITE ---------- */
@@ -1289,7 +1313,8 @@ async function loadCFO() {
 }
 
 window.cfoDecide = async (id, decision) => {
-  const note = prompt(`CFO note for ${decision} claim #${id}:`, "") ?? "";
+  const note = prompt(`CFO note for ${decision} claim #${id}:`, "");
+  if (note === null) return;
   const r = await api("/api/cfo/expenses/decide", { claim_id: id, decision, note });
   if (r.error) return showToast(r.error, "bad");
   showToast(`High-value claim #${id} ${decision}.`);
@@ -1341,7 +1366,7 @@ async function loadAudit() {
 
 function renderLogItem(e) {
   return `<details class="log-item">
-    <summary>#${e.id} ${pill(e.decision)} <b>${esc(e.agent_id)}</b> &rarr; <code>${esc(e.tool)}</code>
+    <summary>#${e.id} ${pill(e.decision)} ${e.job_id ? `<span class="pill info-pill">Job #${e.job_id}</span>` : ""} <b>${esc(e.agent_id)}</b> &rarr; <code>${esc(e.tool)}</code>
       <span class="muted" style="margin-left:auto">${esc(e.time)}</span>
     </summary>
     <div style="margin-top:8px;font-size:12px;line-height:1.5">
@@ -1377,6 +1402,7 @@ async function loadAgents() {
       <div>${a.allowed_tools.map((t) => `<span class="chip">${esc(t)}</span>`).join("")}</div>
       <div style="font-size:11px;color:var(--muted);margin:8px 0 4px">SCOPES</div>
       <div>${a.scopes.map((s) => `<span class="chip">${esc(s)}</span>`).join("")}</div>
+      ${a.can_ask?.length ? `<div style="font-size:11px;color:var(--muted);margin:8px 0 4px">HANDOFFS</div><div>${a.can_ask.map((c) => `<span class="chip">${esc(c)}</span>`).join("")}</div>` : ""}
     </div>`).join("");
   };
   renderList();
@@ -1386,12 +1412,40 @@ async function loadAgents() {
   $("#adminAgentTools").style.display = isAdmin ? "block" : "none";
   if (!isAdmin) return;
 
-  const [wfs, ai, tools] = await Promise.all([api("/api/workflows"), api("/api/ai"), api("/api/tools")]);
+  const [wfs, ai, tools, jobs] = await Promise.all([api("/api/workflows"), api("/api/ai"), api("/api/tools"), api("/api/jobs")]);
   const opts = list.map((a) => `<option value="${esc(a.id)}">${esc(a.id)} (${esc(a.name)})</option>`).join("");
   $("#aiAgent").innerHTML = opts; $("#aiAgent").value = "finance-agent";
   $("#callAgent").innerHTML = opts;
   $("#callTool").innerHTML = tools.map((t) => `<option>${esc(t)}</option>`).join("");
+  const TOOL_TEMPLATES = {
+    get_employee: { employee_id: "E001" },
+    list_employees: {},
+    list_leave_requests: {},
+    get_payroll: { employee_id: "E001" },
+    list_expense_claims: {},
+    pay_expense: { employee_id: "E001", amount: "1000" },
+    get_vendor_quote: { vendor: "Acme Supplies" },
+    read_document: { doc_id: "travel_policy" },
+    create_ticket: { summary: "Laptop setup" },
+    send_email: { to: "all-staff@example.com", body: "Welcome to the team!" },
+    remember: { key: "note", value: "Team reminder" },
+    recall: { key: "onboarding_rule" },
+    ask_agent: { agent: "it-agent", task: "Open laptop ticket" },
+  };
+  const syncCallArgs = () => {
+    $("#callArgs").value = JSON.stringify(TOOL_TEMPLATES[$("#callTool").value] || {});
+  };
+  $("#callTool").onchange = syncCallArgs;
+  syncCallArgs();
   $("#aiInfo").textContent = ai.configured ? `Model: ${ai.model}. Every tool call passes the Checkpoint.` : "AI key not configured. Set LLM_API_KEY and restart server (or use Fixed Workflows).";
+
+  $("#adminJobsTable").innerHTML = renderTable((Array.isArray(jobs) ? jobs : []).slice(0, 12), [
+    { label: "Job", html: (j) => `#${j.id}` },
+    { label: "Type", key: "task" },
+    { label: "Agent", html: (j) => `<code>${esc(j.context?.agent || "-")}</code>` },
+    { label: "State", html: (j) => pill(j.state) },
+    { label: "Summary", html: (j) => esc(j.context?.answer || j.context?.failure?.reason || j.context?.request || JSON.stringify(j.context?.params || {})) },
+  ], "No agent jobs run yet.");
 
   window._WFS = wfs;
   $("#wf").innerHTML = wfs.map((w) => `<option value="${esc(w.id)}">${esc(w.title)}</option>`).join("");
@@ -1413,7 +1467,9 @@ function showJob(job) {
   if (job.state === "failed") { cls = "bad"; note = "Stopped safely: " + (job.context.failure?.reason || "error"); }
   if (job.state === "waiting_approval") { cls = "warn"; note = "Paused at Checkpoint. CFO approval required."; }
   let h = `<div class="msg ${cls}">Job #${job.id} ${pill(job.state)} — ${esc(note)}</div>`;
-  for (const out of Object.values(job.context.results || {})) h += `<pre>${esc(JSON.stringify(out, null, 2))}</pre>`;
+  for (const [label, out] of Object.entries(job.context.results || {})) {
+    h += `<div class="muted" style="font-size:11px;margin-top:8px"><b>${esc(label)}</b></div><pre>${esc(JSON.stringify(out, null, 2))}</pre>`;
+  }
   if (job.context.answer) h += `<div class="msg good"><b>AI answer:</b> ${esc(job.context.answer)}</div>`;
   return h;
 }
@@ -1431,17 +1487,25 @@ async function follow(job, box) {
 }
 
 $("#aiBtn").onclick = async () => {
-  const job = await api("/api/ask", { agent_id: $("#aiAgent").value, request: $("#aiText").value });
-  if (job.error) { $("#aiOut").innerHTML = `<div class="msg bad">${esc(job.error)}</div>`; return; }
-  follow(job, "#aiOut");
+  const btn = $("#aiBtn");
+  btn.disabled = true;
+  try {
+    const job = await api("/api/ask", { agent_id: $("#aiAgent").value, request: $("#aiText").value });
+    if (job.error) { $("#aiOut").innerHTML = `<div class="msg bad">${esc(job.error)}</div>`; return; }
+    follow(job, "#aiOut");
+  } finally { btn.disabled = false; }
 };
 
 $("#runBtn").onclick = async () => {
-  const params = {};
-  document.querySelectorAll("[data-param]").forEach((i) => { params[i.dataset.param] = i.value; });
-  const job = await api("/api/run", { task: $("#wf").value, params });
-  if (job.error) { $("#runOut").innerHTML = `<div class="msg bad">${esc(job.error)}</div>`; return; }
-  follow(job, "#runOut");
+  const btn = $("#runBtn");
+  btn.disabled = true;
+  try {
+    const params = {};
+    document.querySelectorAll("[data-param]").forEach((i) => { params[i.dataset.param] = i.value; });
+    const job = await api("/api/run", { task: $("#wf").value, params });
+    if (job.error) { $("#runOut").innerHTML = `<div class="msg bad">${esc(job.error)}</div>`; return; }
+    follow(job, "#runOut");
+  } finally { btn.disabled = false; }
 };
 
 $("#callBtn").onclick = async () => {
