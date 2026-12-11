@@ -1,25 +1,363 @@
 <!DOCTYPE html>
-<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Control Tower – Sign in</title>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Control Tower · Sign In</title>
 <style>
-:root{font-family:system-ui,sans-serif;color:#1c2230;background:#f4f6fa}*{box-sizing:border-box}
-body{margin:0;min-height:100vh;display:grid;place-items:center;padding:20px}
-.card{width:min(100%,390px);background:white;border:1px solid #e1e5ec;border-radius:12px;padding:28px;box-shadow:0 8px 30px #1c223015}
-h1{font-size:22px;margin:0 0 6px}p{color:#667085;font-size:14px;line-height:1.5}
-label{display:block;font-size:13px;margin:16px 0 6px;color:#475467}
-input{width:100%;padding:11px;border:1px solid #d0d5dd;border-radius:7px;font-size:15px}
-button{margin-top:20px;width:100%;padding:11px;background:#2b5aa8;color:white;border:0;border-radius:7px;font-size:15px;cursor:pointer}
-#error{color:#b42318;min-height:20px;font-size:13px;margin-top:12px}
-</style></head><body><main class="card">
-<h1>Control Tower</h1><p>Sign in with the account created by your administrator.</p>
-<form id="login"><label for="username">Username</label><input id="username" required autocomplete="username" autofocus>
-<label for="password">Password</label><input id="password" type="password" required autocomplete="current-password">
-<button type="submit">Sign in</button><div id="error" role="alert"></div></form></main>
+  :root {
+    --bg: #060913;
+    --panel: rgba(15, 23, 42, 0.78);
+    --border: rgba(148, 163, 184, 0.16);
+    --text: #f1f5f9;
+    --muted: #94a3b8;
+    --accent: #6366f1;
+    --cyan: #22d3ee;
+    --ok: #10b981;
+    --danger: #f43f5e;
+  }
+  * { box-sizing: border-box; }
+  body {
+    margin: 0;
+    min-height: 100vh;
+    font-family: Inter, ui-sans-serif, system-ui, -apple-system, Segoe UI, Roboto, sans-serif;
+    color: var(--text);
+    background:
+      radial-gradient(900px 500px at 15% 15%, rgba(99, 102, 241, 0.22), transparent 60%),
+      radial-gradient(700px 450px at 85% 85%, rgba(34, 211, 238, 0.16), transparent 60%),
+      linear-gradient(180deg, #050811 0%, #0b1120 100%);
+    display: grid;
+    place-items: center;
+    padding: 24px;
+    position: relative;
+    overflow-x: hidden;
+  }
+  body::before {
+    content: "";
+    position: fixed;
+    inset: 0;
+    background-image:
+      linear-gradient(rgba(148, 163, 184, 0.04) 1px, transparent 1px),
+      linear-gradient(90deg, rgba(148, 163, 184, 0.04) 1px, transparent 1px);
+    background-size: 36px 36px;
+    pointer-events: none;
+  }
+  .shell {
+    position: relative;
+    width: min(100%, 980px);
+    display: grid;
+    grid-template-columns: 1.1fr 0.9fr;
+    gap: 28px;
+    align-items: stretch;
+  }
+  @media (max-width: 820px) {
+    .shell { grid-template-columns: 1fr; }
+  }
+  .hero {
+    background: rgba(15, 23, 42, 0.52);
+    border: 1px solid var(--border);
+    border-radius: 20px;
+    padding: 34px;
+    backdrop-filter: blur(18px);
+    display: flex;
+    flex-direction: column;
+    justify-content: space-between;
+  }
+  .brand {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    margin-bottom: 24px;
+  }
+  .logo {
+    width: 42px;
+    height: 42px;
+    border-radius: 12px;
+    background: linear-gradient(135deg, var(--accent), var(--cyan));
+    display: grid;
+    place-items: center;
+    box-shadow: 0 0 24px rgba(99, 102, 241, 0.45);
+  }
+  .brand-title { font-size: 18px; font-weight: 700; letter-spacing: -0.02em; }
+  .brand-sub { font-size: 12px; color: var(--cyan); text-transform: uppercase; letter-spacing: 0.12em; font-weight: 600; }
+  h1 {
+    font-size: 30px;
+    line-height: 1.18;
+    margin: 0 0 12px;
+    letter-spacing: -0.03em;
+    background: linear-gradient(90deg, #ffffff 0%, #cbd5e1 100%);
+    -webkit-background-clip: text;
+    -webkit-text-fill-color: transparent;
+  }
+  .lead { color: var(--muted); font-size: 14px; line-height: 1.6; margin: 0 0 24px; }
+  .pillars {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 12px;
+    margin-bottom: 24px;
+  }
+  @media (max-width: 520px) { .pillars { grid-template-columns: 1fr; } }
+  .pillar {
+    background: rgba(30, 41, 59, 0.55);
+    border: 1px solid rgba(148, 163, 184, 0.12);
+    border-radius: 12px;
+    padding: 12px 14px;
+  }
+  .pillar b { display: block; font-size: 13px; margin-bottom: 4px; color: #e2e8f0; }
+  .pillar span { font-size: 12px; color: var(--muted); line-height: 1.4; display: block; }
+  .roles-wrap { border-top: 1px solid var(--border); padding-top: 18px; }
+  .roles-label { font-size: 11px; text-transform: uppercase; letter-spacing: 0.1em; color: var(--muted); margin-bottom: 10px; }
+  .role-pills { display: flex; flex-wrap: wrap; gap: 8px; }
+  .rpill {
+    font-size: 12px;
+    padding: 4px 10px;
+    border-radius: 999px;
+    background: rgba(99, 102, 241, 0.12);
+    border: 1px solid rgba(99, 102, 241, 0.28);
+    color: #c7d2fe;
+    font-weight: 500;
+  }
+  .card {
+    background: var(--panel);
+    border: 1px solid var(--border);
+    border-radius: 20px;
+    padding: 34px;
+    backdrop-filter: blur(22px);
+    box-shadow: 0 25px 60px rgba(2, 6, 23, 0.65);
+    display: flex;
+    flex-direction: column;
+    justify-content: center;
+  }
+  .status-chip {
+    display: inline-flex;
+    align-items: center;
+    gap: 8px;
+    font-size: 12px;
+    color: #a7f3d0;
+    background: rgba(16, 185, 129, 0.12);
+    border: 1px solid rgba(16, 185, 129, 0.28);
+    padding: 5px 11px;
+    border-radius: 999px;
+    width: fit-content;
+    margin-bottom: 18px;
+  }
+  .dot {
+    width: 7px;
+    height: 7px;
+    border-radius: 50%;
+    background: var(--ok);
+    box-shadow: 0 0 10px var(--ok);
+  }
+  .card h2 { margin: 0 0 6px; font-size: 22px; letter-spacing: -0.02em; }
+  .card p { margin: 0 0 20px; font-size: 13px; color: var(--muted); line-height: 1.5; }
+  label { display: block; font-size: 12px; font-weight: 600; color: #cbd5e1; margin: 14px 0 6px; }
+  .field { position: relative; }
+  input {
+    width: 100%;
+    padding: 11px 14px;
+    border-radius: 10px;
+    border: 1px solid rgba(148, 163, 184, 0.22);
+    background: rgba(15, 23, 42, 0.9);
+    color: var(--text);
+    font-size: 14px;
+    outline: none;
+    transition: border-color 0.15s, box-shadow 0.15s;
+  }
+  input:focus {
+    border-color: var(--cyan);
+    box-shadow: 0 0 0 3px rgba(34, 211, 238, 0.15);
+  }
+  .toggle-pw {
+    position: absolute;
+    right: 10px;
+    top: 50%;
+    transform: translateY(-50%);
+    background: none;
+    border: 0;
+    color: var(--muted);
+    cursor: pointer;
+    font-size: 12px;
+    padding: 4px 6px;
+  }
+  .btn {
+    margin-top: 22px;
+    width: 100%;
+    padding: 12px 16px;
+    border: 0;
+    border-radius: 10px;
+    font-size: 14px;
+    font-weight: 600;
+    color: #fff;
+    background: linear-gradient(135deg, var(--accent), #4f46e5);
+    cursor: pointer;
+    box-shadow: 0 10px 25px rgba(99, 102, 241, 0.35);
+    transition: transform 0.12s, filter 0.15s;
+  }
+  .btn:hover { filter: brightness(1.08); transform: translateY(-1px); }
+  .btn:disabled { opacity: 0.6; cursor: not-allowed; transform: none; }
+  .error {
+    margin-top: 14px;
+    min-height: 20px;
+    font-size: 13px;
+    color: #fda4af;
+    background: rgba(244, 63, 94, 0.12);
+    border: 1px solid rgba(244, 63, 94, 0.3);
+    border-radius: 8px;
+    padding: 9px 12px;
+    display: none;
+  }
+  .error.show { display: block; }
+  .hint {
+    margin-top: 18px;
+    font-size: 12px;
+    color: var(--muted);
+    line-height: 1.5;
+    border-top: 1px solid var(--border);
+    padding-top: 14px;
+  }
+  code {
+    background: rgba(148, 163, 184, 0.14);
+    padding: 2px 6px;
+    border-radius: 5px;
+    font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+    color: #e2e8f0;
+  }
+</style>
+</head>
+<body>
+<div class="shell">
+  <section class="hero">
+    <div>
+      <div class="brand">
+        <div class="logo">
+          <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="white" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
+            <path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/>
+            <path d="m9 12 2 2 4-4"/>
+          </svg>
+        </div>
+        <div>
+          <div class="brand-title">CONTROL TOWER</div>
+          <div class="brand-sub">Governed Agent &amp; RBAC Plane</div>
+        </div>
+      </div>
+      <h1>Zero-Trust Agent Network &amp; Role-Based Operations</h1>
+      <p class="lead">
+        Every user action, AI tool call, leave approval, and expense escalation passes through the Checkpoint,
+        Shield inspection, and tamper-evident Black Box ledger.
+      </p>
+      <div class="pillars">
+        <div class="pillar"><b>RBAC Enforcement</b><span>Backend-enforced 6-role permissions with 403 audit logging.</span></div>
+        <div class="pillar"><b>Checkpoint &amp; Shield</b><span>Blocks prompt injection, tampering, and PII leaks inline.</span></div>
+        <div class="pillar"><b>Human-in-the-Loop</b><span>HR leave approvals, Finance bill verification, CFO sign-off.</span></div>
+        <div class="pillar"><b>Black Box Ledger</b><span>HMAC-chained replayable audit log with tamper detection.</span></div>
+      </div>
+    </div>
+    <div class="roles-wrap">
+      <div class="roles-label">Supported Organization Roles</div>
+      <div class="role-pills">
+        <span class="rpill">Admin</span>
+        <span class="rpill">Employee</span>
+        <span class="rpill">HR</span>
+        <span class="rpill">Finance</span>
+        <span class="rpill">CFO</span>
+        <span class="rpill">Auditor</span>
+      </div>
+    </div>
+  </section>
+
+  <main class="card">
+    <div class="status-chip"><span class="dot"></span><span id="statusText">Checkpoint &amp; Shield Online</span></div>
+    <h2 id="formTitle">Sign in to Control Tower</h2>
+    <p id="formSub">Enter the credentials provisioned by your system administrator.</p>
+
+    <form id="authForm">
+      <div id="setupFields" style="display:none">
+        <label for="displayName">Admin Full Name</label>
+        <input id="displayName" placeholder="e.g. Priya Admin" autocomplete="name">
+      </div>
+
+      <label for="username">Username</label>
+      <input id="username" required autocomplete="username" autofocus placeholder="Enter username">
+
+      <label for="password">Password</label>
+      <div class="field">
+        <input id="password" type="password" required autocomplete="current-password" placeholder="Enter password">
+        <button type="button" class="toggle-pw" id="togglePw">Show</button>
+      </div>
+
+      <button type="submit" class="btn" id="submitBtn">Sign in</button>
+      <div id="error" class="error" role="alert"></div>
+    </form>
+
+    <div class="hint" id="hintText">
+      Accounts are managed by an Admin via the Users &amp; Roles console or <code>python create_user.py</code>.
+    </div>
+  </main>
+</div>
+
 <script>
-document.querySelector("#login").addEventListener("submit",async(e)=>{
- e.preventDefault();const error=document.querySelector("#error");error.textContent="";
- const r=await fetch("/api/login",{method:"POST",headers:{"Content-Type":"application/json"},
- body:JSON.stringify({username:document.querySelector("#username").value,password:document.querySelector("#password").value})});
- const data=await r.json();if(r.ok){location.href="/";}else{error.textContent=data.error||"Sign in failed.";document.querySelector("#password").value="";}
+const $ = (s) => document.querySelector(s);
+let setupMode = false;
+
+$("#togglePw").onclick = () => {
+  const pw = $("#password");
+  const isPw = pw.type === "password";
+  pw.type = isPw ? "text" : "password";
+  $("#togglePw").textContent = isPw ? "Hide" : "Show";
+};
+
+async function initAuthMode() {
+  try {
+    const r = await fetch("/api/auth/status");
+    const data = await r.json();
+    if (data.needs_setup) {
+      setupMode = true;
+      $("#statusText").textContent = "First-Time Initialization";
+      $("#formTitle").textContent = "Create Initial Admin Account";
+      $("#formSub").textContent = "No user accounts exist yet. Create the first Admin to configure roles and workflows.";
+      $("#setupFields").style.display = "block";
+      $("#displayName").required = true;
+      $("#password").placeholder = "At least 8 characters";
+      $("#submitBtn").textContent = "Create Admin & Enter Control Tower";
+      $("#hintText").innerHTML = "Once created, this setup screen locks automatically. Add Employee, HR, Finance, CFO, and Auditor users inside <b>Users &amp; Roles</b>.";
+    }
+  } catch (_) {}
+}
+
+$("#authForm").addEventListener("submit", async (e) => {
+  e.preventDefault();
+  const err = $("#error");
+  err.classList.remove("show");
+  err.textContent = "";
+  const btn = $("#submitBtn");
+  btn.disabled = true;
+  try {
+    const endpoint = setupMode ? "/api/auth/setup" : "/api/login";
+    const payload = setupMode
+      ? { username: $("#username").value, display_name: $("#displayName").value, password: $("#password").value }
+      : { username: $("#username").value, password: $("#password").value };
+    const r = await fetch(endpoint, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(payload),
+    });
+    const data = await r.json();
+    if (r.ok) {
+      location.href = "/";
+    } else {
+      err.textContent = data.error || "Authentication failed.";
+      err.classList.add("show");
+      $("#password").value = "";
+    }
+  } catch (ex) {
+    err.textContent = "Unable to reach Control Tower server.";
+    err.classList.add("show");
+  } finally {
+    btn.disabled = false;
+  }
 });
-</script></body></html>
+
+initAuthMode();
+</script>
+</body>
+</html>

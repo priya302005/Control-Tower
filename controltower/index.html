@@ -3,362 +3,1590 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Control Tower</title>
+<title>Control Tower · Governed RBAC &amp; Agent Plane</title>
 <style>
   :root {
-    --bg:#f6f7f9; --card:#ffffff; --text:#1c2230; --muted:#667085; --line:#e3e6ec;
-    --accent:#2b5aa8; --ok:#1a7f4b; --deny:#b42318; --block:#b54708; --pend:#5b3fb5;
+    --bg: #070b14;
+    --bg-elev: #0c1222;
+    --card: rgba(15, 23, 42, 0.86);
+    --card-solid: #0f172a;
+    --text: #f1f5f9;
+    --muted: #94a3b8;
+    --line: rgba(148, 163, 184, 0.16);
+    --accent: #6366f1;
+    --accent-soft: rgba(99, 102, 241, 0.16);
+    --cyan: #22d3ee;
+    --ok: #10b981;
+    --warn: #f59e0b;
+    --deny: #f43f5e;
+    --pend: #8b5cf6;
+    --shadow: 0 18px 45px rgba(2, 6, 23, 0.45);
   }
-  @media (prefers-color-scheme: dark) {
-    :root { --bg:#12151c; --card:#1b2029; --text:#e6e9f0; --muted:#98a2b3; --line:#2c3340; --accent:#7aa2f7; }
+  [data-theme="light"] {
+    --bg: #f3f6fb;
+    --bg-elev: #ffffff;
+    --card: rgba(255, 255, 255, 0.94);
+    --card-solid: #ffffff;
+    --text: #0f172a;
+    --muted: #64748b;
+    --line: rgba(15, 23, 42, 0.11);
+    --accent: #4f46e5;
+    --accent-soft: rgba(79, 70, 229, 0.1);
+    --cyan: #0891b2;
+    --shadow: 0 10px 30px rgba(15, 23, 42, 0.07);
   }
-  * { box-sizing:border-box; }
-  body { margin:0; font-family:system-ui,-apple-system,Segoe UI,Roboto,sans-serif; background:var(--bg); color:var(--text); }
-  header { display:flex; flex-wrap:wrap; gap:12px; align-items:center; justify-content:space-between;
-           padding:14px 24px; background:var(--card); border-bottom:1px solid var(--line); }
-  header h1 { font-size:18px; margin:0; }
-  header small { color:var(--muted); display:block; font-weight:400; }
-  .right { display:flex; gap:12px; align-items:center; }
-  nav { display:flex; gap:4px; padding:10px 24px 0; flex-wrap:wrap; }
-  nav button { background:none; border:none; color:var(--muted); font-size:14px; padding:10px 14px; cursor:pointer;
-               border-bottom:2px solid transparent; }
-  nav button.active { color:var(--accent); border-bottom-color:var(--accent); font-weight:600; }
-  main { padding:20px 24px 60px; max-width:1100px; }
-  section { display:none; }
-  section.active { display:block; }
-  .card { background:var(--card); border:1px solid var(--line); border-radius:10px; padding:16px; margin-bottom:16px; }
-  h2 { font-size:16px; margin:0 0 12px; }
-  table { width:100%; border-collapse:collapse; font-size:14px; }
-  th, td { text-align:left; padding:8px 10px; border-bottom:1px solid var(--line); vertical-align:top; }
-  th { color:var(--muted); font-weight:600; font-size:12px; text-transform:uppercase; letter-spacing:.04em; }
-  label { display:block; font-size:12px; color:var(--muted); margin:10px 0 4px; }
-  input, select { width:100%; max-width:420px; padding:8px 10px; border:1px solid var(--line); border-radius:6px;
-                  background:var(--bg); color:var(--text); font-size:14px; }
-  button.btn { background:var(--accent); color:#fff; border:none; border-radius:6px; padding:9px 16px; cursor:pointer; font-size:14px; margin-top:12px; }
-  button.btn.secondary { background:transparent; color:var(--text); border:1px solid var(--line); margin-top:0; }
-  button.btn.danger { background:var(--deny); }
-  pre { background:var(--bg); border:1px solid var(--line); border-radius:6px; padding:10px; overflow:auto; font-size:12px; margin:8px 0 0; }
-  .pill { display:inline-block; padding:2px 9px; border-radius:99px; font-size:12px; font-weight:600; color:#fff; }
-  .ALLOW,.APPROVED,.done { background:var(--ok); } .DENY,.failed,.REJECTED,.rejected { background:var(--deny); }
-  .BLOCKED { background:var(--block); } .PENDING,.waiting_approval { background:var(--pend); }
-  .queued,.running { background:var(--accent); }
-  .ERROR { background:#555; }
-  .msg { margin-top:12px; padding:10px 12px; border-radius:6px; border:1px solid var(--line); font-size:14px; }
-  .msg.bad { border-color:var(--deny); } .msg.warn { border-color:var(--pend); } .msg.good { border-color:var(--ok); }
-  details { border:1px solid var(--line); border-radius:8px; padding:8px 12px; margin-bottom:8px; background:var(--card); }
-  summary { cursor:pointer; font-size:14px; display:flex; gap:10px; align-items:center; flex-wrap:wrap; }
-  .kv { font-size:13px; margin:6px 0; } .kv b { color:var(--muted); font-weight:600; }
-  .muted { color:var(--muted); font-size:13px; }
-  dialog { background:var(--card); color:var(--text); border:1px solid var(--line); border-radius:10px; padding:20px; min-width:300px; }
-  .row { display:flex; gap:12px; flex-wrap:wrap; }
-  .row > div { flex:1; min-width:180px; }
+  * { box-sizing: border-box; }
+  body {
+    margin: 0;
+    min-height: 100vh;
+    font-family: Inter, ui-sans-serif, system-ui, -apple-system, Segoe UI, Roboto, sans-serif;
+    background:
+      radial-gradient(800px 400px at 80% 0%, rgba(99, 102, 241, 0.12), transparent 60%),
+      radial-gradient(600px 400px at 10% 100%, rgba(34, 211, 238, 0.08), transparent 60%),
+      var(--bg);
+    color: var(--text);
+    display: flex;
+  }
+
+  /* Sidebar */
+  aside.sidebar {
+    width: 268px;
+    flex-shrink: 0;
+    background: var(--bg-elev);
+    border-right: 1px solid var(--line);
+    display: flex;
+    flex-direction: column;
+    padding: 18px 14px;
+    position: sticky;
+    top: 0;
+    height: 100vh;
+    overflow-y: auto;
+  }
+  .brand {
+    display: flex;
+    align-items: center;
+    gap: 11px;
+    padding: 4px 8px 16px;
+    border-bottom: 1px solid var(--line);
+  }
+  .logo {
+    width: 36px;
+    height: 36px;
+    border-radius: 10px;
+    background: linear-gradient(135deg, var(--accent), var(--cyan));
+    display: grid;
+    place-items: center;
+    box-shadow: 0 0 18px rgba(99, 102, 241, 0.4);
+    flex-shrink: 0;
+  }
+  .brand-name { font-size: 15px; font-weight: 700; letter-spacing: -0.02em; }
+  .brand-tag { font-size: 10px; color: var(--cyan); text-transform: uppercase; letter-spacing: 0.11em; font-weight: 700; }
+
+  .user-card {
+    margin: 14px 0;
+    padding: 12px;
+    border-radius: 12px;
+    background: var(--accent-soft);
+    border: 1px solid var(--line);
+    display: flex;
+    align-items: center;
+    gap: 11px;
+  }
+  .avatar {
+    width: 38px;
+    height: 38px;
+    border-radius: 10px;
+    background: linear-gradient(135deg, #4f46e5, #06b6d4);
+    color: #fff;
+    font-weight: 700;
+    font-size: 14px;
+    display: grid;
+    place-items: center;
+    flex-shrink: 0;
+  }
+  .user-meta { min-width: 0; }
+  .user-name { font-size: 13px; font-weight: 700; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .user-sub { font-size: 11px; color: var(--muted); margin-top: 2px; display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
+
+  nav#navMenu {
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+    flex: 1;
+    margin-top: 4px;
+  }
+  .nav-group-label {
+    font-size: 10px;
+    text-transform: uppercase;
+    letter-spacing: 0.1em;
+    color: var(--muted);
+    padding: 10px 10px 4px;
+    font-weight: 700;
+  }
+  .nav-btn {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 10px;
+    width: 100%;
+    text-align: left;
+    background: transparent;
+    border: 1px solid transparent;
+    color: var(--muted);
+    padding: 9px 11px;
+    border-radius: 10px;
+    font-size: 13px;
+    font-weight: 500;
+    cursor: pointer;
+    transition: all 0.14s ease;
+  }
+  .nav-btn:hover { background: var(--accent-soft); color: var(--text); }
+  .nav-btn.active {
+    background: linear-gradient(90deg, rgba(99, 102, 241, 0.2), rgba(34, 211, 238, 0.08));
+    border-color: rgba(99, 102, 241, 0.35);
+    color: var(--text);
+    font-weight: 600;
+  }
+  .nav-left { display: flex; align-items: center; gap: 9px; }
+  .nav-count {
+    font-size: 11px;
+    padding: 1px 7px;
+    border-radius: 999px;
+    background: rgba(99, 102, 241, 0.25);
+    color: var(--text);
+    font-weight: 600;
+  }
+
+  .sidebar-footer {
+    border-top: 1px solid var(--line);
+    padding-top: 12px;
+    display: flex;
+    gap: 8px;
+  }
+
+  /* Main content */
+  .main-wrap {
+    flex: 1;
+    min-width: 0;
+    display: flex;
+    flex-direction: column;
+  }
+  header.topbar {
+    position: sticky;
+    top: 0;
+    z-index: 20;
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+    padding: 14px 26px;
+    background: rgba(12, 18, 34, 0.72);
+    backdrop-filter: blur(14px);
+    border-bottom: 1px solid var(--line);
+  }
+  [data-theme="light"] header.topbar { background: rgba(255, 255, 255, 0.85); }
+  .topbar-title h1 { margin: 0; font-size: 18px; letter-spacing: -0.02em; }
+  .topbar-title small { color: var(--muted); font-size: 12px; display: block; margin-top: 2px; }
+  .topbar-right { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
+
+  main.content {
+    padding: 24px 26px 60px;
+    max-width: 1240px;
+    width: 100%;
+  }
+  section.view { display: none; animation: fadeIn 0.16s ease; }
+  section.view.active { display: block; }
+  @keyframes fadeIn { from { opacity: 0; transform: translateY(4px); } to { opacity: 1; transform: translateY(0); } }
+
+  /* Cards, grids, typography */
+  .kpi-grid {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(210px, 1fr));
+    gap: 14px;
+    margin-bottom: 18px;
+  }
+  .kpi {
+    background: var(--card);
+    border: 1px solid var(--line);
+    border-radius: 14px;
+    padding: 16px 18px;
+    box-shadow: var(--shadow);
+  }
+  .kpi-label { font-size: 11px; text-transform: uppercase; letter-spacing: 0.08em; color: var(--muted); font-weight: 600; }
+  .kpi-val { font-size: 26px; font-weight: 700; margin: 6px 0 3px; letter-spacing: -0.03em; }
+  .kpi-sub { font-size: 12px; color: var(--muted); }
+
+  .grid-2 { display: grid; grid-template-columns: 1fr 1fr; gap: 16px; }
+  @media (max-width: 920px) {
+    body { flex-direction: column; }
+    aside.sidebar { width: 100%; height: auto; position: relative; }
+    .grid-2 { grid-template-columns: 1fr; }
+  }
+
+  .card {
+    background: var(--card);
+    border: 1px solid var(--line);
+    border-radius: 16px;
+    padding: 20px;
+    margin-bottom: 16px;
+    box-shadow: var(--shadow);
+  }
+  .card-head {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+    flex-wrap: wrap;
+    margin-bottom: 14px;
+  }
+  .card h2 { margin: 0; font-size: 16px; letter-spacing: -0.01em; }
+  .card h3 { margin: 0 0 10px; font-size: 14px; }
+  .muted { color: var(--muted); font-size: 13px; }
+
+  /* Forms & buttons */
+  label { display: block; font-size: 12px; font-weight: 600; color: var(--muted); margin: 11px 0 5px; }
+  input, select, textarea {
+    width: 100%;
+    padding: 9px 12px;
+    border: 1px solid var(--line);
+    border-radius: 9px;
+    background: var(--bg-elev);
+    color: var(--text);
+    font-size: 13px;
+    font-family: inherit;
+    outline: none;
+  }
+  input:focus, select:focus, textarea:focus {
+    border-color: var(--cyan);
+    box-shadow: 0 0 0 3px rgba(34, 211, 238, 0.14);
+  }
+  .form-row { display: grid; grid-template-columns: repeat(auto-fit, minmax(170px, 1fr)); gap: 12px; }
+
+  .btn {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 6px;
+    padding: 9px 15px;
+    border-radius: 9px;
+    border: 1px solid transparent;
+    background: linear-gradient(135deg, var(--accent), #4f46e5);
+    color: #fff;
+    font-size: 13px;
+    font-weight: 600;
+    cursor: pointer;
+    transition: filter 0.15s, transform 0.1s;
+  }
+  .btn:hover { filter: brightness(1.1); }
+  .btn:active { transform: translateY(1px); }
+  .btn.sm { padding: 5px 10px; font-size: 12px; border-radius: 7px; }
+  .btn.secondary { background: transparent; border-color: var(--line); color: var(--text); }
+  .btn.secondary:hover { background: var(--accent-soft); }
+  .btn.ok { background: linear-gradient(135deg, #10b981, #059669); }
+  .btn.warn { background: linear-gradient(135deg, #f59e0b, #d97706); }
+  .btn.danger { background: linear-gradient(135deg, #f43f5e, #e11d48); }
+
+  /* Tables */
+  .table-wrap { overflow-x: auto; }
+  table { width: 100%; border-collapse: collapse; font-size: 13px; }
+  th, td { text-align: left; padding: 10px 10px; border-bottom: 1px solid var(--line); vertical-align: middle; }
+  th { font-size: 11px; text-transform: uppercase; letter-spacing: 0.06em; color: var(--muted); font-weight: 700; }
+  tr:hover td { background: rgba(148, 163, 184, 0.04); }
+
+  /* Pills & Badges */
+  .pill {
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+    padding: 3px 10px;
+    border-radius: 999px;
+    font-size: 11px;
+    font-weight: 700;
+    letter-spacing: 0.02em;
+    white-space: nowrap;
+  }
+  .ALLOW, .approved, .APPROVED, .paid, .done, .active-pill { background: rgba(16, 185, 129, 0.16); color: #34d399; border: 1px solid rgba(16, 185, 129, 0.35); }
+  [data-theme="light"] .ALLOW, [data-theme="light"] .approved, [data-theme="light"] .paid, [data-theme="light"] .done { color: #047857; }
+  .DENY, .rejected, .REJECTED, .failed, .disabled-pill { background: rgba(244, 63, 94, 0.16); color: #fb7185; border: 1px solid rgba(244, 63, 94, 0.35); }
+  [data-theme="light"] .DENY, [data-theme="light"] .rejected, [data-theme="light"] .failed { color: #be123c; }
+  .BLOCKED, .submitted { background: rgba(245, 158, 11, 0.16); color: #fbbf24; border: 1px solid rgba(245, 158, 11, 0.35); }
+  [data-theme="light"] .BLOCKED, [data-theme="light"] .submitted { color: #b45309; }
+  .PENDING, .pending_hr, .pending_cfo, .waiting_approval { background: rgba(139, 92, 246, 0.18); color: #c4b5fd; border: 1px solid rgba(139, 92, 246, 0.38); }
+  [data-theme="light"] .PENDING, [data-theme="light"] .pending_hr, [data-theme="light"] .pending_cfo { color: #6d28d9; }
+  .queued, .running, .info-pill { background: rgba(34, 211, 238, 0.16); color: #67e8f9; border: 1px solid rgba(34, 211, 238, 0.35); }
+  [data-theme="light"] .queued, [data-theme="light"] .running, [data-theme="light"] .info-pill { color: #0e7490; }
+  .ERROR { background: rgba(148, 163, 184, 0.18); color: var(--muted); border: 1px solid var(--line); }
+
+  .role-badge {
+    font-size: 11px;
+    font-weight: 700;
+    padding: 2px 8px;
+    border-radius: 6px;
+    background: rgba(34, 211, 238, 0.14);
+    color: var(--cyan);
+    border: 1px solid rgba(34, 211, 238, 0.3);
+  }
+
+  /* Agent cards */
+  .agent-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(265px, 1fr)); gap: 14px; }
+  .agent-card {
+    background: var(--bg-elev);
+    border: 1px solid var(--line);
+    border-radius: 14px;
+    padding: 16px;
+  }
+  .chip {
+    display: inline-block;
+    font-size: 11px;
+    padding: 2px 8px;
+    margin: 2px 4px 2px 0;
+    border-radius: 6px;
+    background: var(--accent-soft);
+    border: 1px solid var(--line);
+    font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  }
+
+  /* Bars for CFO budget chart */
+  .bar-item { margin-bottom: 14px; }
+  .bar-head { display: flex; justify-content: space-between; font-size: 13px; margin-bottom: 5px; }
+  .bar-track { height: 10px; border-radius: 999px; background: rgba(148, 163, 184, 0.14); overflow: hidden; }
+  .bar-fill { height: 100%; border-radius: 999px; background: linear-gradient(90deg, var(--accent), var(--cyan)); transition: width 0.35s ease; }
+
+  /* Replay details & code */
+  details.log-item {
+    background: var(--bg-elev);
+    border: 1px solid var(--line);
+    border-radius: 12px;
+    padding: 10px 14px;
+    margin-bottom: 8px;
+  }
+  summary { cursor: pointer; display: flex; align-items: center; gap: 10px; flex-wrap: wrap; font-size: 13px; }
+  pre {
+    background: var(--bg);
+    border: 1px solid var(--line);
+    border-radius: 8px;
+    padding: 10px;
+    overflow: auto;
+    font-size: 12px;
+    margin: 8px 0 0;
+  }
+  code { font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; font-size: 12px; }
+  .msg { margin-top: 12px; padding: 10px 12px; border-radius: 10px; border: 1px solid var(--line); font-size: 13px; }
+  .msg.bad { border-color: var(--deny); background: rgba(244, 63, 94, 0.08); }
+  .msg.warn { border-color: var(--warn); background: rgba(245, 158, 11, 0.08); }
+  .msg.good { border-color: var(--ok); background: rgba(16, 185, 129, 0.08); }
+
+  .banner-readonly {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+    padding: 12px 16px;
+    border-radius: 12px;
+    background: rgba(34, 211, 238, 0.1);
+    border: 1px solid rgba(34, 211, 238, 0.3);
+    margin-bottom: 16px;
+    font-size: 13px;
+  }
+
+  /* Toast & Dialog */
+  #toast {
+    position: fixed;
+    right: 22px;
+    bottom: 22px;
+    z-index: 99;
+    padding: 12px 16px;
+    border-radius: 12px;
+    background: var(--card-solid);
+    border: 1px solid var(--line);
+    box-shadow: var(--shadow);
+    font-size: 13px;
+    font-weight: 500;
+    display: none;
+    max-width: 380px;
+  }
+  #toast.show { display: block; animation: fadeIn 0.18s ease; }
+  dialog {
+    background: var(--card-solid);
+    color: var(--text);
+    border: 1px solid var(--line);
+    border-radius: 16px;
+    padding: 24px;
+    min-width: 340px;
+    box-shadow: var(--shadow);
+  }
+  dialog::backdrop { background: rgba(2, 6, 23, 0.72); backdrop-filter: blur(4px); }
 </style>
 </head>
 <body>
-<header>
-  <h1>Control Tower <small>Governed agent network: every action passes the Checkpoint and is recorded in the Black Box</small></h1>
-  <div class="right">
-    <span id="signedIn" class="muted"></span><button class="btn secondary" id="logout">Sign out</button><span id="integrity" class="pill ALLOW">checking...</span>
-    <button class="btn secondary" id="reset">Reset demo data</button>
+<aside class="sidebar">
+  <div class="brand">
+    <div class="logo">
+      <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="white" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
+        <path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/>
+        <path d="m9 12 2 2 4-4"/>
+      </svg>
+    </div>
+    <div>
+      <div class="brand-name">CONTROL TOWER</div>
+      <div class="brand-tag">RBAC · Agent Governance</div>
+    </div>
   </div>
-</header>
 
-<nav id="tabs">
-  <button data-tab="directory" class="active">Agent Directory</button>
-  <button data-tab="run">Run a task</button>
-  <button data-tab="approvals">Approvals</button>
-  <button data-tab="replay">Black Box replay</button>
-  <button data-tab="memory">Memory</button>
-</nav>
-
-<main>
-  <section id="directory" class="active">
-    <div class="card"><h2>Published agents</h2><input id="search" placeholder="Search by name, team, owner, tool..." style="margin-bottom:12px"><div id="agentTable"></div></div>
-  </section>
-
-  <section id="run">
-    <div class="card">
-      <h2>Ask an AI agent</h2>
-      <p class="muted" id="aiInfo"></p>
-      <label for="aiAgent">Agent</label><select id="aiAgent"></select>
-      <label for="aiText">Request</label>
-      <input id="aiText" value="Read the vendor_invoice document and pay it for employee E001">
-      <button class="btn" id="aiBtn">Ask</button>
-      <div id="aiOut"></div>
-    </div>
-    <div class="card">
-      <h2>Run a workflow (background runner)</h2>
-      <label for="wf">Workflow</label>
-      <select id="wf"></select>
-      <div id="params"></div>
-      <button class="btn" id="runBtn">Run</button>
-      <div id="runOut"></div>
-    </div>
-    <div class="card">
-      <h2>Try any tool as any agent (test the Checkpoint)</h2>
-      <div class="row">
-        <div><label for="ag">Agent</label><select id="ag"></select></div>
-        <div><label for="tl">Tool</label><select id="tl"></select></div>
-        <div><label for="ar">Args (JSON)</label><input id="ar" value='{"employee_id": "E001"}'></div>
+  <div class="user-card">
+    <div class="avatar" id="userAvatar">--</div>
+    <div class="user-meta">
+      <div class="user-name" id="userName">Loading...</div>
+      <div class="user-sub">
+        <span class="role-badge" id="userRoleBadge">-</span>
+        <span id="userDept"></span>
       </div>
-      <button class="btn" id="callBtn">Call tool</button>
-      <div id="callOut"></div>
     </div>
-  </section>
+  </div>
 
-  <section id="approvals">
-    <div class="card">
-      <h2>Jobs waiting for a human</h2>
-      <label for="approver">Approver</label>
-      <select id="approver"><option>CFO</option><option>Finance Manager</option></select>
-      <label for="password">Password</label>
-      <input id="password" type="password" autocomplete="current-password">
-      <div id="waiting" style="margin-top:12px"></div>
+  <nav id="navMenu"></nav>
+
+  <div class="sidebar-footer">
+    <button class="btn secondary sm" id="themeBtn" style="flex:1">Light Mode</button>
+    <button class="btn danger sm" id="logoutBtn" style="flex:1">Sign Out</button>
+  </div>
+</aside>
+
+<div class="main-wrap">
+  <header class="topbar">
+    <div class="topbar-title">
+      <h1 id="pageTitle">Control Tower</h1>
+      <small id="pageSubtitle">Governed multi-agent &amp; role-based operations</small>
     </div>
-  </section>
-
-  <section id="replay">
-    <div class="card">
-      <h2>Replay</h2>
-      <label for="jobSel">Show</label>
-      <select id="jobSel"></select>
-      <div id="logList" style="margin-top:14px"></div>
+    <div class="topbar-right">
+      <span id="integrityBadge" class="pill ALLOW">Shield Active</span>
+      <button class="btn secondary sm" id="refreshBtn">Refresh</button>
     </div>
-  </section>
+  </header>
 
-  <section id="memory">
-    <div class="card"><h2>Long-term memory (scoped per team)</h2><div id="memTable"></div></div>
-  </section>
-</main>
+  <main class="content">
+    <!-- OVERVIEW -->
+    <section class="view active" id="view-overview">
+      <div class="kpi-grid" id="overviewKpis"></div>
+      <div class="grid-2">
+        <div class="card">
+          <div class="card-head">
+            <h2>Your Role &amp; Permissions</h2>
+            <span class="role-badge" id="overviewRoleTag"></span>
+          </div>
+          <p class="muted" id="overviewRoleDesc"></p>
+          <div id="overviewCaps" style="margin-top:12px"></div>
+        </div>
+        <div class="card">
+          <div class="card-head"><h2>Control Tower Governance Pipeline</h2></div>
+          <p class="muted" style="line-height:1.6">
+            1. <b>Authenticated Identity</b> — Every session is verified and mapped to one of 6 RBAC roles.<br>
+            2. <b>Backend Enforcement</b> — Unauthorized API requests are rejected with <code>403 Forbidden</code> and logged.<br>
+            3. <b>Checkpoint &amp; Shield</b> — Agent tool calls &amp; user inputs are screened for injection, tampering, and PII leaks.<br>
+            4. <b>Black Box Ledger</b> — Every approval, workflow, and security block is HMAC-chained for audit replay.
+          </p>
+          <div id="quickActions" style="display:flex;gap:8px;flex-wrap:wrap;margin-top:14px"></div>
+        </div>
+      </div>
+    </section>
+
+    <!-- EMPLOYEE WORKSPACE -->
+    <section class="view" id="view-workspace">
+      <div class="kpi-grid" id="empKpis"></div>
+      <div class="grid-2">
+        <div class="card">
+          <div class="card-head"><h2>Submit Leave Request</h2><span class="pill info-pill">Routes to HR</span></div>
+          <form id="leaveForm">
+            <div class="form-row">
+              <div>
+                <label for="leaveType">Leave Type</label>
+                <select id="leaveType">
+                  <option>Annual</option><option>Sick</option><option>Casual</option><option>WFH</option>
+                </select>
+              </div>
+              <div>
+                <label for="leaveStart">Start Date</label>
+                <input id="leaveStart" type="date" required>
+              </div>
+              <div>
+                <label for="leaveEnd">End Date</label>
+                <input id="leaveEnd" type="date" required>
+              </div>
+            </div>
+            <label for="leaveReason">Reason</label>
+            <textarea id="leaveReason" rows="2" required placeholder="Briefly explain your leave request..."></textarea>
+            <button class="btn" type="submit" style="margin-top:12px">Submit Leave Request</button>
+          </form>
+        </div>
+
+        <div class="card">
+          <div class="card-head"><h2>Submit Expense Claim</h2><span class="pill info-pill">Routes to Finance → CFO</span></div>
+          <form id="expenseForm">
+            <div class="form-row">
+              <div>
+                <label for="expCat">Category</label>
+                <select id="expCat">
+                  <option>Travel</option><option>Equipment</option><option>Software</option><option>Meals</option><option>Vendor</option>
+                </select>
+              </div>
+              <div>
+                <label for="expAmount">Amount (INR)</label>
+                <input id="expAmount" type="number" min="1" step="0.01" required placeholder="e.g. 12500">
+              </div>
+            </div>
+            <div class="form-row">
+              <div>
+                <label for="expMerchant">Merchant / Vendor</label>
+                <input id="expMerchant" required placeholder="e.g. Acme Travel">
+              </div>
+              <div>
+                <label for="expBill">Bill / Receipt Ref</label>
+                <input id="expBill" required placeholder="e.g. BILL-2026-901">
+              </div>
+            </div>
+            <label for="expDesc">Description</label>
+            <input id="expDesc" required placeholder="Business purpose of expense...">
+            <button class="btn" type="submit" style="margin-top:12px">Submit Expense Claim</button>
+          </form>
+        </div>
+      </div>
+
+      <div class="card">
+        <div class="card-head"><h2>My Leave Requests</h2></div>
+        <div class="table-wrap" id="myLeavesTable"></div>
+      </div>
+      <div class="card">
+        <div class="card-head"><h2>My Expense Claims</h2></div>
+        <div class="table-wrap" id="myExpensesTable"></div>
+      </div>
+    </section>
+
+    <!-- HR OPERATIONS -->
+    <section class="view" id="view-hr">
+      <div class="kpi-grid" id="hrKpis"></div>
+      <div class="card">
+        <div class="card-head">
+          <h2>Leave Approval Queue</h2>
+          <span class="muted" id="hrQueueHint">Review staff leave requests</span>
+        </div>
+        <div class="table-wrap" id="hrLeaveTable"></div>
+      </div>
+      <div class="grid-2">
+        <div class="card">
+          <div class="card-head">
+            <h2>Employee Directory &amp; Leave Balances</h2>
+            <input id="hrSearch" placeholder="Search employee..." style="max-width:220px">
+          </div>
+          <div class="table-wrap" id="hrEmpTable"></div>
+        </div>
+        <div class="card" id="hrOnboardCard">
+          <div class="card-head"><h2>Onboard New Joiner (HR → IT → Comms)</h2></div>
+          <p class="muted">Triggers the governed multi-agent onboarding workflow through the Checkpoint.</p>
+          <label for="hrEmpId">Employee ID</label>
+          <input id="hrEmpId" value="E003">
+          <button class="btn" id="hrOnboardBtn" style="margin-top:12px">Run Onboarding Workflow</button>
+          <div id="hrOnboardOut"></div>
+        </div>
+      </div>
+    </section>
+
+    <!-- FINANCE OPERATIONS -->
+    <section class="view" id="view-finance">
+      <div class="kpi-grid" id="finKpis"></div>
+      <div class="card">
+        <div class="card-head">
+          <h2>Expense &amp; Bill Verification Queue</h2>
+          <span class="pill info-pill" id="finLimitBadge">Limit: INR 50,000</span>
+        </div>
+        <div class="table-wrap" id="finExpTable"></div>
+      </div>
+      <div class="grid-2">
+        <div class="card">
+          <div class="card-head"><h2>Payroll Snapshot (Sensitive Fields Masked)</h2></div>
+          <div class="table-wrap" id="finPayrollTable"></div>
+        </div>
+        <div class="card" id="finWorkflowCard">
+          <div class="card-head"><h2>Run Finance Expense Agent Workflow</h2></div>
+          <p class="muted">Runs the background <code>finance-agent</code> payment workflow (pauses above limit for CFO).</p>
+          <div class="form-row">
+            <div><label for="finWfEmp">Employee ID</label><input id="finWfEmp" value="E001"></div>
+            <div><label for="finWfAmt">Amount (INR)</label><input id="finWfAmt" value="75000"></div>
+          </div>
+          <button class="btn" id="finWfBtn" style="margin-top:12px">Run Expense Workflow</button>
+          <div id="finWfOut"></div>
+        </div>
+      </div>
+    </section>
+
+    <!-- CFO EXECUTIVE SUITE -->
+    <section class="view" id="view-cfo">
+      <div class="kpi-grid" id="cfoKpis"></div>
+      <div class="grid-2">
+        <div class="card">
+          <div class="card-head"><h2>Department Budget Utilization</h2></div>
+          <div id="cfoDeptBars"></div>
+        </div>
+        <div class="card">
+          <div class="card-head"><h2>Spend by Expense Category</h2></div>
+          <div id="cfoCatBars"></div>
+        </div>
+      </div>
+      <div class="card">
+        <div class="card-head">
+          <h2>High-Value Expense Approvals (Escalated by Finance)</h2>
+        </div>
+        <div class="table-wrap" id="cfoExpTable"></div>
+      </div>
+      <div class="card">
+        <div class="card-head"><h2>Paused Agent Payment Jobs (Checkpoint Approval)</h2></div>
+        <div class="form-row" style="max-width:520px;margin-bottom:12px">
+          <div>
+            <label for="cfoApprover">Approver Profile</label>
+            <select id="cfoApprover"><option>CFO</option><option>Finance Manager</option></select>
+          </div>
+          <div>
+            <label for="cfoApproverPass">Approver Password (<code>set_password.py</code>)</label>
+            <input id="cfoApproverPass" type="password" placeholder="Approver password">
+          </div>
+        </div>
+        <div id="cfoJobsList"></div>
+      </div>
+    </section>
+
+    <!-- AUDITOR COMPLIANCE CENTER -->
+    <section class="view" id="view-audit">
+      <div class="banner-readonly">
+        <div><b>Auditor Compliance Mode:</b> Read-only access enforced by backend RBAC. Every write operation returns <code>403 Forbidden</code>.</div>
+        <span class="pill ALLOW" id="auditChainPill">Chain Verified</span>
+      </div>
+      <div class="kpi-grid" id="auditKpis"></div>
+      <div class="grid-2">
+        <div class="card">
+          <div class="card-head"><h2>Suspicious &amp; Blocked Activities</h2><span class="pill DENY">Shield / 403 / Deny</span></div>
+          <div id="auditSuspiciousList" style="max-height:380px;overflow:auto"></div>
+        </div>
+        <div class="card">
+          <div class="card-head"><h2>Approval &amp; Governance Decisions</h2><span class="pill PENDING">Human Sign-offs</span></div>
+          <div id="auditApprovalsList" style="max-height:380px;overflow:auto"></div>
+        </div>
+      </div>
+      <div class="card">
+        <div class="card-head">
+          <h2>Black Box Replay Ledger</h2>
+          <div style="display:flex;gap:8px;flex-wrap:wrap">
+            <select id="logDecisionFilter" style="width:auto">
+              <option value="">All Decisions</option>
+              <option>ALLOW</option><option>PENDING</option><option>APPROVED</option>
+              <option>REJECTED</option><option>DENY</option><option>BLOCKED</option><option>ERROR</option>
+            </select>
+            <select id="logJobFilter" style="width:auto"><option value="">All Jobs</option></select>
+          </div>
+        </div>
+        <div id="auditLogList"></div>
+      </div>
+    </section>
+
+    <!-- AGENT NETWORK & AI (Admin full + others read-only directory) -->
+    <section class="view" id="view-agents">
+      <div class="card">
+        <div class="card-head">
+          <h2>Published Agent Directory</h2>
+          <input id="agentSearch" placeholder="Filter by name, owner, tool, scope..." style="max-width:280px">
+        </div>
+        <div class="agent-grid" id="agentGrid"></div>
+      </div>
+
+      <div id="adminAgentTools" style="display:none">
+        <div class="grid-2">
+          <div class="card">
+            <div class="card-head"><h2>Ask an AI Agent</h2></div>
+            <p class="muted" id="aiInfo"></p>
+            <label for="aiAgent">Agent</label><select id="aiAgent"></select>
+            <label for="aiText">Request</label>
+            <input id="aiText" value="Read the vendor_invoice document and pay it for employee E001">
+            <button class="btn" id="aiBtn" style="margin-top:12px">Ask AI Agent</button>
+            <div id="aiOut"></div>
+          </div>
+
+          <div class="card">
+            <div class="card-head"><h2>Run Fixed Workflow (Background Runner)</h2></div>
+            <label for="wf">Workflow</label><select id="wf"></select>
+            <div id="wfParams"></div>
+            <button class="btn" id="runBtn" style="margin-top:12px">Run Workflow</button>
+            <div id="runOut"></div>
+          </div>
+        </div>
+
+        <div class="card">
+          <div class="card-head"><h2>Checkpoint Direct Tool Tester</h2></div>
+          <div class="form-row">
+            <div><label for="callAgent">Agent</label><select id="callAgent"></select></div>
+            <div><label for="callTool">Tool</label><select id="callTool"></select></div>
+            <div><label for="callArgs">Args (JSON)</label><input id="callArgs" value='{"employee_id": "E001"}'></div>
+          </div>
+          <button class="btn" id="callBtn" style="margin-top:12px">Execute via Checkpoint</button>
+          <div id="callOut"></div>
+        </div>
+      </div>
+    </section>
+
+    <!-- LONG TERM MEMORY -->
+    <section class="view" id="view-memory">
+      <div class="card">
+        <div class="card-head">
+          <h2>Encrypted Team-Scoped Long-Term Memory</h2>
+          <span class="pill info-pill">Fernet AES-128 Vault</span>
+        </div>
+        <div class="table-wrap" id="memTable"></div>
+      </div>
+    </section>
+
+    <!-- ADMIN USERS & ROLES -->
+    <section class="view" id="view-admin-users">
+      <div class="card">
+        <div class="card-head"><h2>Create New User &amp; Assign Role</h2></div>
+        <form id="createUserForm">
+          <div class="form-row">
+            <div><label for="newUser">Username</label><input id="newUser" required placeholder="e.g. asha"></div>
+            <div><label for="newDisplay">Display Name</label><input id="newDisplay" required placeholder="e.g. Asha Demo"></div>
+            <div>
+              <label for="newRole">Role</label>
+              <select id="newRole">
+                <option>Employee</option><option>HR</option><option>Finance</option>
+                <option>CFO</option><option>Auditor</option><option>Admin</option>
+              </select>
+            </div>
+          </div>
+          <div class="form-row">
+            <div><label for="newDept">Department</label><input id="newDept" value="Engineering"></div>
+            <div><label for="newEmpId">Employee ID (optional)</label><input id="newEmpId" placeholder="e.g. E001"></div>
+            <div><label for="newPass">Password (5+ chars)</label><input id="newPass" type="password" required minlength="5"></div>
+          </div>
+          <button class="btn" type="submit" style="margin-top:14px">Create User Account</button>
+        </form>
+      </div>
+      <div class="card">
+        <div class="card-head"><h2>Organization Users &amp; Role Assignments</h2></div>
+        <div class="table-wrap" id="adminUsersTable"></div>
+      </div>
+    </section>
+
+    <!-- ADMIN SETTINGS -->
+    <section class="view" id="view-admin-settings">
+      <div class="grid-2">
+        <div class="card">
+          <div class="card-head"><h2>System Governance Settings</h2></div>
+          <form id="settingsForm">
+            <label for="setLimit">CFO Expense Approval Limit (INR)</label>
+            <input id="setLimit" type="number" min="1000" required>
+            <label for="setBudget">Monthly Company Budget (INR)</label>
+            <input id="setBudget" type="number" min="1000" required>
+            <label for="setLeave">Annual Leave Allowance (Days)</label>
+            <input id="setLeave" type="number" min="1" required>
+            <label for="setShield">Shield Strict Mode</label>
+            <select id="setShield"><option value="true">true</option><option value="false">false</option></select>
+            <button class="btn" type="submit" style="margin-top:14px">Save Settings</button>
+          </form>
+        </div>
+        <div class="card">
+          <div class="card-head"><h2>Demo Data &amp; Black Box Reset</h2></div>
+          <p class="muted">Resets jobs, team memory, and the Black Box ledger while preserving user accounts. Requires an approver password.</p>
+          <button class="btn danger" id="openResetBtn">Reset Demo Data...</button>
+        </div>
+      </div>
+    </section>
+
+    <!-- RBAC MATRIX -->
+    <section class="view" id="view-rbac">
+      <div class="card">
+        <div class="card-head"><h2>6-Role RBAC Permission Matrix</h2><span class="pill info-pill">Enforced on Backend APIs</span></div>
+        <div class="table-wrap" id="rbacMatrixTable"></div>
+      </div>
+    </section>
+  </main>
+</div>
 
 <dialog id="resetBox">
-  <h2>Reset demo data?</h2>
-  <p class="muted">This erases all jobs, memory and the Black Box.</p>
+  <h2 style="margin:0 0 8px">Reset Demo Data?</h2>
+  <p class="muted">Erases jobs, memory, and Black Box logs. User accounts stay intact.</p>
   <label for="resetName">Approver</label>
   <select id="resetName"><option>CFO</option><option>Finance Manager</option></select>
-  <label for="resetPass">Password</label>
+  <label for="resetPass">Approver Password</label>
   <input id="resetPass" type="password" autocomplete="current-password">
   <div id="resetOut"></div>
-  <button class="btn danger" id="resetOk">Reset</button>
-  <button class="btn secondary" id="resetCancel">Cancel</button>
+  <div style="display:flex;gap:8px;margin-top:16px">
+    <button class="btn danger" id="resetOk">Confirm Reset</button>
+    <button class="btn secondary" id="resetCancel">Cancel</button>
+  </div>
 </dialog>
+
+<div id="toast"></div>
 
 <script>
 const $ = (s) => document.querySelector(s);
-const esc = (s) => String(s ?? "").replace(/[&<>"']/g,
-  (c) => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
-const pill = (t) => '<span class="pill ' + esc(t) + '">' + esc(t) + '</span>';
+const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+const pill = (t) => `<span class="pill ${esc(t)}">${esc(t.replace(/_/g, " "))}</span>`;
+const inr = (n) => "INR " + Number(n || 0).toLocaleString("en-IN", { maximumFractionDigits: 2 });
+
+let ME = null;
+let CURRENT_VIEW = "overview";
+const following = {};
+
+function showToast(msg, type = "good") {
+  const el = $("#toast");
+  el.textContent = msg;
+  el.style.borderColor = type === "bad" ? "var(--deny)" : type === "warn" ? "var(--warn)" : "var(--ok)";
+  el.classList.add("show");
+  clearTimeout(el._t);
+  el._t = setTimeout(() => el.classList.remove("show"), 3600);
+}
 
 async function api(path, body) {
-  const opts = body ? {method: "POST", headers: {"Content-Type": "application/json"}, body: JSON.stringify(body)} : {};
+  const opts = body !== undefined
+    ? { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) }
+    : {};
   const r = await fetch(path, opts);
-  return r.json();
+  if (r.status === 401) { location.href = "/login"; return { error: "Please sign in.", status: 401 }; }
+  const data = await r.json();
+  if (!r.ok) return { ...data, error: data.error || `Request failed (${r.status})`, status: r.status };
+  return data;
 }
 
-function table(rows, cols) {
-  if (!rows.length) return '<p class="muted">Nothing here yet.</p>';
-  let h = "<table><tr>" + cols.map((c) => "<th>" + esc(c[1]) + "</th>").join("") + "</tr>";
-  for (const r of rows) h += "<tr>" + cols.map((c) => "<td>" + esc(c[2] ? c[2](r) : r[c[0]]) + "</td>").join("") + "</tr>";
-  return h + "</table>";
+function renderTable(rows, cols, emptyMsg = "Nothing here yet.") {
+  if (!rows || !rows.length) return `<p class="muted">${esc(emptyMsg)}</p>`;
+  const head = cols.map((c) => `<th>${esc(c.label)}</th>`).join("");
+  const body = rows.map((r) => `<tr>${cols.map((c) => `<td>${c.html ? c.html(r) : esc(r[c.key])}</td>`).join("")}</tr>`).join("");
+  return `<table><thead><tr>${head}</tr></thead><tbody>${body}</tbody></table>`;
 }
 
-/* ---------- tabs ---------- */
-$("#tabs").addEventListener("click", (e) => {
-  const t = e.target.dataset.tab;
-  if (!t) return;
-  document.querySelectorAll("nav button").forEach((b) => b.classList.toggle("active", b === e.target));
-  document.querySelectorAll("section").forEach((s) => s.classList.toggle("active", s.id === t));
-  refresh(t);
-});
-
-/* ---------- integrity + reset ---------- */
-async function integrity() {
-  const r = await api("/api/integrity");
-  const el = $("#integrity");
-  el.className = "pill " + (r.ok ? "ALLOW" : "DENY");
-  el.textContent = r.ok ? "Black Box: intact" : "Black Box: TAMPERED at row " + r.bad_row;
-}
-$("#reset").onclick = () => { $("#resetPass").value = ""; $("#resetOut").innerHTML = ""; $("#resetBox").showModal(); };
-$("#resetCancel").onclick = () => $("#resetBox").close();
-$("#resetOk").onclick = async () => {
-  const r = await api("/api/reset", {approver: $("#resetName").value, password: $("#resetPass").value});
-  $("#resetPass").value = "";
-  if (r.error) { $("#resetOut").innerHTML = '<div class="msg bad">' + esc(r.error) + "</div>"; integrity(); return; }
-  for (const box in following) delete following[box];
-  $("#aiOut").innerHTML = ""; $("#runOut").innerHTML = ""; $("#callOut").innerHTML = "";
-  $("#resetBox").close();
-  refresh();
+/* Theme */
+const savedTheme = localStorage.getItem("ct_theme") || "dark";
+if (savedTheme === "light") document.documentElement.setAttribute("data-theme", "light");
+$("#themeBtn").textContent = savedTheme === "light" ? "Dark Mode" : "Light Mode";
+$("#themeBtn").onclick = () => {
+  const light = document.documentElement.getAttribute("data-theme") === "light";
+  document.documentElement.setAttribute("data-theme", light ? "dark" : "light");
+  localStorage.setItem("ct_theme", light ? "dark" : "light");
+  $("#themeBtn").textContent = light ? "Light Mode" : "Dark Mode";
 };
 
-/* ---------- directory ---------- */
-async function loadDirectory() {
-  const agentsList = await api("/api/agents");
-  const q = $("#search").value.toLowerCase();
-  $("#agentTable").innerHTML = table(agentsList.filter((a) => JSON.stringify(a).toLowerCase().includes(q)), [
-    ["id", "ID"], ["name", "Name"], ["owner", "Owner"], ["version", "Version"],
-    ["description", "Description"],
-    ["tools", "Allowed tools", (a) => a.allowed_tools.join(", ")],
-    ["scopes", "Scopes", (a) => a.scopes.join(", ")],
-  ]);
-  const all = (await api("/api/agents")).map((a) => '<option value="' + esc(a.id) + '">' + esc(a.id) + "</option>").join("");
-  for (const id of ["#ag", "#aiAgent"]) {
-    const keep = $(id).value;
-    $(id).innerHTML = all;
-    if (keep) $(id).value = keep;
-    else if (id === "#aiAgent") $(id).value = "finance-agent";
+$("#logoutBtn").onclick = async () => { await api("/api/logout", {}); location.href = "/login"; };
+$("#refreshBtn").onclick = () => loadView(CURRENT_VIEW);
+
+/* Navigation definitions per role */
+const NAV_BY_ROLE = {
+  Admin: [
+    { group: "Control Plane", id: "overview", label: "Overview", sub: "System-wide RBAC & agent summary" },
+    { group: "Admin", id: "admin-users", label: "Users & Roles", sub: "Create accounts and assign RBAC roles" },
+    { group: "Admin", id: "admin-settings", label: "System Settings", sub: "Approval limits, budgets & demo reset" },
+    { group: "Operations", id: "agents", label: "Agent Network & AI", sub: "Directory, AI runner, workflows & Checkpoint" },
+    { group: "Operations", id: "hr", label: "HR Leave Queue", sub: "View employee records and leave status" },
+    { group: "Operations", id: "finance", label: "Finance Expenses", sub: "View expense verification queue" },
+    { group: "Operations", id: "cfo", label: "CFO Reports", sub: "Department budgets and financial summary" },
+    { group: "Compliance", id: "audit", label: "Black Box Audit", sub: "Tamper-evident ledger & suspicious alerts" },
+    { group: "Compliance", id: "memory", label: "Long-Term Memory", sub: "Encrypted team-scoped memory vault" },
+    { group: "Personal", id: "workspace", label: "My Requests", sub: "Submit personal leave or expense claims" },
+    { group: "Reference", id: "rbac", label: "RBAC Matrix", sub: "Six-role permission architecture" },
+  ],
+  Employee: [
+    { group: "Workspace", id: "overview", label: "Overview", sub: "Your employee profile & status" },
+    { group: "Workspace", id: "workspace", label: "My Requests", sub: "Submit leave requests & expense claims" },
+    { group: "Reference", id: "rbac", label: "RBAC Matrix", sub: "See role permissions" },
+  ],
+  HR: [
+    { group: "HR Operations", id: "overview", label: "Overview", sub: "HR operations & leave summary" },
+    { group: "HR Operations", id: "hr", label: "Leave & Employees", sub: "Approve/reject leave & view staff records" },
+    { group: "Governance", id: "agents", label: "Agent Directory", sub: "Published Control Tower agents" },
+    { group: "Governance", id: "memory", label: "HR Memory", sub: "HR-scoped encrypted vault" },
+    { group: "Personal", id: "workspace", label: "My Requests", sub: "Your own leave & expense requests" },
+    { group: "Reference", id: "rbac", label: "RBAC Matrix", sub: "Six-role permission architecture" },
+  ],
+  Finance: [
+    { group: "Finance Ops", id: "overview", label: "Overview", sub: "Expense verification & settlement overview" },
+    { group: "Finance Ops", id: "finance", label: "Expense Verification", sub: "Verify bills, settle or escalate to CFO" },
+    { group: "Governance", id: "agents", label: "Agent Directory", sub: "Published Control Tower agents" },
+    { group: "Governance", id: "memory", label: "Finance Memory", sub: "Finance-scoped encrypted vault" },
+    { group: "Personal", id: "workspace", label: "My Requests", sub: "Your own leave & expense requests" },
+    { group: "Reference", id: "rbac", label: "RBAC Matrix", sub: "Six-role permission architecture" },
+  ],
+  CFO: [
+    { group: "Executive", id: "overview", label: "Overview", sub: "Executive financial & governance summary" },
+    { group: "Executive", id: "cfo", label: "Reports & Approvals", sub: "Budgets, high-value expenses & agent approvals" },
+    { group: "Governance", id: "agents", label: "Agent Directory", sub: "Published Control Tower agents" },
+    { group: "Personal", id: "workspace", label: "My Requests", sub: "Your own leave & expense requests" },
+    { group: "Reference", id: "rbac", label: "RBAC Matrix", sub: "Six-role permission architecture" },
+  ],
+  Auditor: [
+    { group: "Audit (Read-Only)", id: "overview", label: "Overview", sub: "Compliance & Black Box summary" },
+    { group: "Audit (Read-Only)", id: "audit", label: "Audit & Suspicious", sub: "Black Box replay, approvals & 403/Shield alerts" },
+    { group: "Audit (Read-Only)", id: "agents", label: "Agent Directory", sub: "Read-only agent badges & scopes" },
+    { group: "Audit (Read-Only)", id: "memory", label: "Memory Vault", sub: "Read-only encrypted memory inspection" },
+    { group: "Reference", id: "rbac", label: "RBAC Matrix", sub: "Six-role permission architecture" },
+  ],
+};
+
+function buildNav(role) {
+  const items = NAV_BY_ROLE[role] || NAV_BY_ROLE.Employee;
+  let html = "", lastGroup = "";
+  for (const item of items) {
+    if (item.group !== lastGroup) {
+      html += `<div class="nav-group-label">${esc(item.group)}</div>`;
+      lastGroup = item.group;
+    }
+    html += `<button class="nav-btn${item.id === CURRENT_VIEW ? " active" : ""}" data-view="${esc(item.id)}">
+      <span class="nav-left">${esc(item.label)}</span>
+    </button>`;
   }
+  $("#navMenu").innerHTML = html;
+  $("#navMenu").onclick = (e) => {
+    const btn = e.target.closest(".nav-btn");
+    if (!btn) return;
+    switchView(btn.dataset.view);
+  };
 }
 
-$("#search").oninput = loadDirectory;
+function switchView(viewId) {
+  CURRENT_VIEW = viewId;
+  const items = NAV_BY_ROLE[ME.role] || [];
+  const meta = items.find((x) => x.id === viewId) || { label: "Control Tower", sub: "" };
+  $("#pageTitle").textContent = meta.label;
+  $("#pageSubtitle").textContent = meta.sub;
+  document.querySelectorAll("#navMenu .nav-btn").forEach((b) => b.classList.toggle("active", b.dataset.view === viewId));
+  document.querySelectorAll("section.view").forEach((s) => s.classList.toggle("active", s.id === "view-" + viewId));
+  loadView(viewId);
+}
 
-/* ---------- run ---------- */
-let WF = [];
-async function loadRun() {
-  WF = await api("/api/workflows");
-  const keep = $("#wf").value;
-  $("#wf").innerHTML = WF.map((w) => '<option value="' + esc(w.id) + '">' + esc(w.title) + "</option>").join("");
-  if (keep) $("#wf").value = keep;
-  renderParams();
-  const ai = await api("/api/ai");
-  $("#aiInfo").textContent = ai.configured ? "Model: " + ai.model + ". Every tool call still passes the Checkpoint."
-    : "AI is not set up. Set LLM_API_KEY and restart the server (see README).";
-  const tools = await api("/api/tools");
-  $("#tl").innerHTML = tools.map((t) => "<option>" + esc(t) + "</option>").join("");
+async function refreshIntegrity() {
+  if (!["Admin", "CFO", "Auditor"].includes(ME.role)) {
+    $("#integrityBadge").className = "pill ALLOW";
+    $("#integrityBadge").textContent = "Shield Active";
+    return;
+  }
+  const r = await api("/api/integrity");
+  if (r.error) return;
+  $("#integrityBadge").className = "pill " + (r.ok ? "ALLOW" : "DENY");
+  $("#integrityBadge").textContent = r.ok ? "Black Box: Verified" : `TAMPERED row ${r.bad_row}`;
 }
-function renderParams() {
-  const w = WF.find((x) => x.id === $("#wf").value);
-  if (!w) return;
-  $("#params").innerHTML = Object.entries(w.params).map(([k, v]) =>
-    '<label>' + esc(k) + '</label><input data-param="' + esc(k) + '" value="' + esc(v) + '">').join("");
+
+async function loadView(viewId) {
+  refreshIntegrity();
+  if (viewId === "overview") return loadOverview();
+  if (viewId === "workspace") return loadWorkspace();
+  if (viewId === "hr") return loadHR();
+  if (viewId === "finance") return loadFinance();
+  if (viewId === "cfo") return loadCFO();
+  if (viewId === "audit") return loadAudit();
+  if (viewId === "agents") return loadAgents();
+  if (viewId === "memory") return loadMemory();
+  if (viewId === "admin-users") return loadAdminUsers();
+  if (viewId === "admin-settings") return loadAdminSettings();
+  if (viewId === "rbac") return loadRbacMatrix();
 }
-$("#wf").onchange = renderParams;
+
+/* ---------- OVERVIEW ---------- */
+async function loadOverview() {
+  const meta = ME.role_meta || {};
+  $("#overviewRoleTag").textContent = ME.role;
+  $("#overviewRoleDesc").textContent = meta.summary || "";
+  $("#overviewCaps").innerHTML = (meta.capabilities || []).map((c) => `<span class="chip">${esc(c)}</span>`).join("");
+
+  const kpis = [];
+  if (ME.role === "Admin") {
+    const [u, a, audit] = await Promise.all([api("/api/admin/users"), api("/api/agents"), api("/api/audit/overview")]);
+    kpis.push({ label: "Active Users", val: Array.isArray(u) ? u.filter((x) => x.active).length : 0, sub: `${Array.isArray(u) ? u.length : 0} total accounts` });
+    kpis.push({ label: "Published Agents", val: Array.isArray(a) ? a.length : 0, sub: "Zero-trust badges issued" });
+    kpis.push({ label: "Pending Approvals", val: (audit.leave_summary?.pending || 0) + (audit.expense_summary?.pending_cfo || 0), sub: "Leave + High-value CFO" });
+    kpis.push({ label: "Black Box Events", val: audit.total_events || 0, sub: `${audit.suspicious_count || 0} flagged alerts` });
+  } else if (ME.role === "Employee") {
+    const [prof, lv, ex] = await Promise.all([api("/api/employee/me"), api("/api/employee/leave"), api("/api/employee/expenses")]);
+    kpis.push({ label: "Leave Remaining", val: `${prof.leave_remaining}d`, sub: `Out of ${prof.leave_allowance} annual days` });
+    kpis.push({ label: "My Leave Requests", val: Array.isArray(lv) ? lv.length : 0, sub: `${prof.pending_leave_count || 0} pending HR` });
+    kpis.push({ label: "My Expense Claims", val: Array.isArray(ex) ? ex.length : 0, sub: inr(prof.total_expense_claimed) + " total" });
+    kpis.push({ label: "Employee ID", val: prof.employee_id || "-", sub: prof.department || "General" });
+  } else if (ME.role === "HR") {
+    const [lv, emps] = await Promise.all([api("/api/hr/leave"), api("/api/hr/employees")]);
+    const pend = Array.isArray(lv) ? lv.filter((x) => x.status === "pending_hr").length : 0;
+    kpis.push({ label: "Pending Leave", val: pend, sub: "Awaiting HR decision" });
+    kpis.push({ label: "Total Leave Requests", val: Array.isArray(lv) ? lv.length : 0, sub: "All employee submissions" });
+    kpis.push({ label: "Employee Records", val: Array.isArray(emps) ? emps.length : 0, sub: "Active directory" });
+  } else if (ME.role === "Finance") {
+    const fin = await api("/api/finance/summary");
+    kpis.push({ label: "Awaiting Verification", val: fin.submitted_count || 0, sub: "Submitted claims" });
+    kpis.push({ label: "Escalated to CFO", val: fin.escalated_count || 0, sub: `Above ${inr(fin.approval_limit)}` });
+    kpis.push({ label: "Settled / Approved", val: inr(fin.paid_total || 0), sub: "Processed claims" });
+  } else if (ME.role === "CFO") {
+    const [rep, jobs] = await Promise.all([api("/api/cfo/reports"), api("/api/jobs?state=waiting_approval")]);
+    kpis.push({ label: "Approved Spend", val: inr(rep.approved_spend), sub: `${rep.utilization_pct}% of monthly budget` });
+    kpis.push({ label: "Pending CFO Exposure", val: inr(rep.pending_cfo_exposure), sub: "Escalated high-value claims" });
+    kpis.push({ label: "Agent Jobs Waiting", val: Array.isArray(jobs) ? jobs.length : 0, sub: "Checkpoint pauses" });
+  } else if (ME.role === "Auditor") {
+    const audit = await api("/api/audit/overview");
+    kpis.push({ label: "Black Box Events", val: audit.total_events || 0, sub: "HMAC hash chained" });
+    kpis.push({ label: "Chain Integrity", val: audit.integrity?.ok ? "INTACT" : "BROKEN", sub: "Cryptographic verification" });
+    kpis.push({ label: "Suspicious Alerts", val: audit.suspicious_count || 0, sub: "Shield blocks, DENY & 403s" });
+    kpis.push({ label: "Approvals Tracked", val: audit.approval_events_count || 0, sub: "Leave, expense & agent sign-offs" });
+  }
+  $("#overviewKpis").innerHTML = kpis.map((k) =>
+    `<div class="kpi"><div class="kpi-label">${esc(k.label)}</div><div class="kpi-val">${esc(k.val)}</div><div class="kpi-sub">${esc(k.sub)}</div></div>`
+  ).join("");
+
+  const items = (NAV_BY_ROLE[ME.role] || []).filter((x) => x.id !== "overview");
+  $("#quickActions").innerHTML = items.slice(0, 4).map((x) =>
+    `<button class="btn secondary sm" onclick="switchView('${esc(x.id)}')">Open ${esc(x.label)}</button>`
+  ).join("");
+}
+
+/* ---------- WORKSPACE (Employee / Personal) ---------- */
+async function loadWorkspace() {
+  const [prof, leaves, exps] = await Promise.all([
+    api("/api/employee/me"), api("/api/employee/leave"), api("/api/employee/expenses")
+  ]);
+  $("#empKpis").innerHTML = [
+    { label: "Profile", val: prof.display_name, sub: `${prof.employee_id} · ${prof.department}` },
+    { label: "Leave Balance", val: `${prof.leave_remaining} / ${prof.leave_allowance}d`, sub: `${prof.leave_used} days used` },
+    { label: "Pending Leaves", val: prof.pending_leave_count, sub: "Awaiting HR review" },
+    { label: "Total Claimed", val: inr(prof.total_expense_claimed), sub: `${Array.isArray(exps) ? exps.length : 0} expense claims` },
+  ].map((k) => `<div class="kpi"><div class="kpi-label">${esc(k.label)}</div><div class="kpi-val" style="font-size:20px">${esc(k.val)}</div><div class="kpi-sub">${esc(k.sub)}</div></div>`).join("");
+
+  $("#myLeavesTable").innerHTML = renderTable(leaves, [
+    { label: "ID", html: (r) => `#${r.id}` },
+    { label: "Type", key: "leave_type" },
+    { label: "Dates", html: (r) => `${esc(r.start_date)} → ${esc(r.end_date)} (${r.days}d)` },
+    { label: "Reason", key: "reason" },
+    { label: "Status", html: (r) => pill(r.status) },
+    { label: "HR Note", html: (r) => r.review_note ? `${esc(r.review_note)} (${esc(r.reviewed_by)})` : "-" },
+  ], "No leave requests yet.");
+
+  $("#myExpensesTable").innerHTML = renderTable(exps, [
+    { label: "ID", html: (r) => `#${r.id}` },
+    { label: "Category", key: "category" },
+    { label: "Merchant", key: "merchant" },
+    { label: "Bill Ref", html: (r) => `<code>${esc(r.bill_ref)}</code>` },
+    { label: "Amount", html: (r) => `<b>${inr(r.amount)}</b>` },
+    { label: "Status", html: (r) => pill(r.status) },
+    { label: "Notes", html: (r) => esc(r.cfo_note || r.finance_note || r.description) },
+  ], "No expense claims yet.");
+}
+
+$("#leaveForm").onsubmit = async (e) => {
+  e.preventDefault();
+  const r = await api("/api/employee/leave", {
+    leave_type: $("#leaveType").value,
+    start_date: $("#leaveStart").value,
+    end_date: $("#leaveEnd").value,
+    reason: $("#leaveReason").value,
+  });
+  if (r.error) return showToast(r.error, "bad");
+  $("#leaveReason").value = "";
+  showToast(`Leave request #${r.id} submitted to HR.`);
+  loadWorkspace();
+};
+
+$("#expenseForm").onsubmit = async (e) => {
+  e.preventDefault();
+  const r = await api("/api/employee/expenses", {
+    category: $("#expCat").value,
+    merchant: $("#expMerchant").value,
+    amount: $("#expAmount").value,
+    bill_ref: $("#expBill").value,
+    description: $("#expDesc").value,
+  });
+  if (r.error) return showToast(r.error, "bad");
+  $("#expAmount").value = ""; $("#expMerchant").value = ""; $("#expBill").value = ""; $("#expDesc").value = "";
+  showToast(`Expense claim #${r.id} submitted for Finance verification.`);
+  loadWorkspace();
+};
+
+/* ---------- HR OPERATIONS ---------- */
+async function loadHR() {
+  const [leaves, emps] = await Promise.all([api("/api/hr/leave"), api("/api/hr/employees")]);
+  const isHR = ME.role === "HR";
+  $("#hrQueueHint").textContent = isHR ? "Approve or reject employee leave requests" : "Read-only oversight (HR role executes decisions)";
+  $("#hrOnboardCard").style.display = isHR ? "block" : "none";
+
+  const pending = leaves.filter((l) => l.status === "pending_hr").length;
+  const approved = leaves.filter((l) => l.status === "approved").length;
+  $("#hrKpis").innerHTML = [
+    { label: "Pending Leave", val: pending, sub: "Needs HR action" },
+    { label: "Approved Leaves", val: approved, sub: "Total approved" },
+    { label: "Staff Directory", val: emps.length, sub: "Active employee records" },
+  ].map((k) => `<div class="kpi"><div class="kpi-label">${esc(k.label)}</div><div class="kpi-val">${esc(k.val)}</div><div class="kpi-sub">${esc(k.sub)}</div></div>`).join("");
+
+  $("#hrLeaveTable").innerHTML = renderTable(leaves, [
+    { label: "ID", html: (r) => `#${r.id}` },
+    { label: "Employee", html: (r) => `<b>${esc(r.employee_name)}</b> <span class="muted">(${esc(r.department)})</span>` },
+    { label: "Type", key: "leave_type" },
+    { label: "Dates", html: (r) => `${esc(r.start_date)} → ${esc(r.end_date)} (${r.days}d)` },
+    { label: "Reason", key: "reason" },
+    { label: "Status", html: (r) => pill(r.status) },
+    {
+      label: "Action",
+      html: (r) => {
+        if (r.status !== "pending_hr") return `<span class="muted">${esc(r.reviewed_by || "Done")}</span>`;
+        if (!isHR) return `<span class="muted">HR only</span>`;
+        return `<div style="display:flex;gap:6px">
+          <button class="btn ok sm" onclick="decideLeave(${r.id},'approved')">Approve</button>
+          <button class="btn danger sm" onclick="decideLeave(${r.id},'rejected')">Reject</button>
+        </div>`;
+      },
+    },
+  ]);
+
+  const renderEmps = () => {
+    const q = $("#hrSearch").value.toLowerCase();
+    const filtered = emps.filter((e) => JSON.stringify(e).toLowerCase().includes(q));
+    $("#hrEmpTable").innerHTML = renderTable(filtered, [
+      { label: "ID", html: (r) => `<code>${esc(r.employee_id)}</code>` },
+      { label: "Name", key: "name" },
+      { label: "Dept", key: "department" },
+      { label: "Email", key: "email" },
+      { label: "Phone", key: "phone" },
+      { label: "Leave Left", html: (r) => `${r.leave_remaining} / ${r.leave_allowance}d` },
+    ]);
+  };
+  renderEmps();
+  $("#hrSearch").oninput = renderEmps;
+}
+
+window.decideLeave = async (id, decision) => {
+  const note = prompt(`Optional HR note for ${decision} leave #${id}:`, "") ?? "";
+  const r = await api("/api/hr/leave/decide", { leave_id: id, decision, note });
+  if (r.error) return showToast(r.error, "bad");
+  showToast(`Leave #${id} ${decision}.`);
+  loadHR();
+};
+
+$("#hrOnboardBtn").onclick = async () => {
+  const job = await api("/api/run", { task: "onboard", params: { employee_id: $("#hrEmpId").value } });
+  if (job.error) return showToast(job.error, "bad");
+  follow(job, "#hrOnboardOut");
+};
+
+/* ---------- FINANCE OPERATIONS ---------- */
+async function loadFinance() {
+  const [fin, sum] = await Promise.all([api("/api/finance/expenses"), api("/api/finance/summary")]);
+  const isFin = ME.role === "Finance";
+  const limit = fin.approval_limit || 50000;
+  $("#finLimitBadge").textContent = `Finance Limit: ${inr(limit)}`;
+  $("#finWorkflowCard").style.display = isFin ? "block" : "none";
+
+  $("#finKpis").innerHTML = [
+    { label: "Awaiting Verification", val: sum.submitted_count, sub: "New claims" },
+    { label: "Escalated to CFO", val: sum.escalated_count, sub: `Claims > ${inr(limit)}` },
+    { label: "Total Settled", val: inr(sum.paid_total), sub: "Paid / Approved" },
+  ].map((k) => `<div class="kpi"><div class="kpi-label">${esc(k.label)}</div><div class="kpi-val">${esc(k.val)}</div><div class="kpi-sub">${esc(k.sub)}</div></div>`).join("");
+
+  $("#finExpTable").innerHTML = renderTable(fin.claims, [
+    { label: "ID", html: (r) => `#${r.id}` },
+    { label: "Employee", html: (r) => `<b>${esc(r.employee_name)}</b><br><span class="muted">${esc(r.department)}</span>` },
+    { label: "Vendor & Bill", html: (r) => `${esc(r.merchant)}<br><code>${esc(r.bill_ref)}</code>` },
+    { label: "Category", key: "category" },
+    { label: "Amount", html: (r) => `<b>${inr(r.amount)}</b>${r.amount > limit ? '<br><span class="pill pending_cfo" style="margin-top:3px">&gt; Limit</span>' : ""}` },
+    { label: "Status", html: (r) => pill(r.status) },
+    {
+      label: "Action",
+      html: (r) => {
+        if (r.status !== "submitted") return `<span class="muted">${esc(r.finance_note || r.finance_by || "Processed")}</span>`;
+        if (!isFin) return `<span class="muted">Finance only</span>`;
+        const primary = r.amount > limit
+          ? `<button class="btn warn sm" onclick="processExpense(${r.id},'escalate')">Verify &amp; Escalate to CFO</button>`
+          : `<button class="btn ok sm" onclick="processExpense(${r.id},'process')">Verify &amp; Pay</button>`;
+        return `<div style="display:flex;gap:6px;flex-wrap:wrap">${primary}<button class="btn danger sm" onclick="processExpense(${r.id},'reject')">Reject</button></div>`;
+      },
+    },
+  ]);
+
+  $("#finPayrollTable").innerHTML = renderTable(sum.payroll, [
+    { label: "ID", html: (r) => `<code>${esc(r.employee_id)}</code>` },
+    { label: "Name", key: "name" },
+    { label: "Dept", key: "department" },
+    { label: "Salary", key: "salary" },
+    { label: "Bank", key: "bank_account" },
+  ]);
+}
+
+window.processExpense = async (id, action) => {
+  const note = prompt(`Verification note for claim #${id} (${action}):`, action === "escalate" ? "Bill verified; escalated above limit" : "Bill verified") ?? "";
+  const r = await api("/api/finance/expenses/process", { claim_id: id, action, note });
+  if (r.error) return showToast(r.error, "bad");
+  showToast(`Claim #${id} updated (${action}).`);
+  loadFinance();
+};
+
+$("#finWfBtn").onclick = async () => {
+  const job = await api("/api/run", { task: "expense", params: { employee_id: $("#finWfEmp").value, amount: $("#finWfAmt").value } });
+  if (job.error) return showToast(job.error, "bad");
+  follow(job, "#finWfOut");
+};
+
+/* ---------- CFO EXECUTIVE SUITE ---------- */
+async function loadCFO() {
+  const [rep, claims, jobs] = await Promise.all([
+    api("/api/cfo/reports"), api("/api/cfo/expenses"), api("/api/jobs?state=waiting_approval")
+  ]);
+  const isCFO = ME.role === "CFO";
+
+  $("#cfoKpis").innerHTML = [
+    { label: "Approved Spend", val: inr(rep.approved_spend), sub: `Monthly budget: ${inr(rep.monthly_budget)}` },
+    { label: "Budget Utilization", val: `${rep.utilization_pct}%`, sub: `Threshold: ${inr(rep.approval_limit)}` },
+    { label: "Pending High-Value", val: inr(rep.pending_cfo_exposure), sub: "Escalated by Finance" },
+    { label: "Paused Agent Jobs", val: Array.isArray(jobs) ? jobs.length : 0, sub: "Waiting for human sign-off" },
+  ].map((k) => `<div class="kpi"><div class="kpi-label">${esc(k.label)}</div><div class="kpi-val" style="font-size:22px">${esc(k.val)}</div><div class="kpi-sub">${esc(k.sub)}</div></div>`).join("");
+
+  $("#cfoDeptBars").innerHTML = (rep.departments || []).map((d) => {
+    const pct = d.budget ? Math.min(100, Math.round((d.spent / d.budget) * 100)) : 0;
+    return `<div class="bar-item">
+      <div class="bar-head"><span><b>${esc(d.department)}</b></span><span class="muted">${inr(d.spent)} / ${inr(d.budget)} (${pct}%)</span></div>
+      <div class="bar-track"><div class="bar-fill" style="width:${pct}%"></div></div>
+    </div>`;
+  }).join("");
+
+  const maxCat = Math.max(1, ...(rep.categories || []).map((c) => c.amount));
+  $("#cfoCatBars").innerHTML = (rep.categories || []).length
+    ? rep.categories.map((c) => {
+        const pct = Math.round((c.amount / maxCat) * 100);
+        return `<div class="bar-item">
+          <div class="bar-head"><span><b>${esc(c.category)}</b></span><span class="muted">${inr(c.amount)}</span></div>
+          <div class="bar-track"><div class="bar-fill" style="width:${pct}%"></div></div>
+        </div>`;
+      }).join("")
+    : '<p class="muted">No categorized spend recorded yet.</p>';
+
+  const relevant = claims.filter((c) => c.status === "pending_cfo" || c.amount > rep.approval_limit);
+  $("#cfoExpTable").innerHTML = renderTable(relevant, [
+    { label: "ID", html: (r) => `#${r.id}` },
+    { label: "Employee", html: (r) => `<b>${esc(r.employee_name)}</b> (${esc(r.department)})` },
+    { label: "Merchant / Bill", html: (r) => `${esc(r.merchant)} · <code>${esc(r.bill_ref)}</code>` },
+    { label: "Amount", html: (r) => `<b>${inr(r.amount)}</b>` },
+    { label: "Finance Verification", html: (r) => esc(r.finance_note || r.finance_by || "-") },
+    { label: "Status", html: (r) => pill(r.status) },
+    {
+      label: "CFO Decision",
+      html: (r) => {
+        if (r.status !== "pending_cfo") return `<span class="muted">${esc(r.cfo_by || "Finalized")}</span>`;
+        if (!isCFO) return `<span class="muted">CFO only</span>`;
+        return `<div style="display:flex;gap:6px">
+          <button class="btn ok sm" onclick="cfoDecide(${r.id},'approved')">Approve</button>
+          <button class="btn danger sm" onclick="cfoDecide(${r.id},'rejected')">Reject</button>
+        </div>`;
+      },
+    },
+  ], "No high-value expense claims awaiting CFO decision.");
+
+  $("#cfoJobsList").innerHTML = !jobs.length
+    ? '<p class="muted">No agent jobs currently paused for human approval.</p>'
+    : jobs.map((j) => {
+        const p = j.context.pending || {};
+        return `<div class="card" style="margin-bottom:10px;background:var(--bg-elev)">
+          <b>Job #${j.id}</b> (${esc(j.task)}) requests <code>${esc(p.tool)}</code> with <code>${esc(JSON.stringify(p.args))}</code>
+          ${isCFO ? `<div style="display:flex;gap:8px;margin-top:10px">
+            <button class="btn ok sm" onclick="decideAgentJob(${j.id},'approve')">Approve Payment</button>
+            <button class="btn danger sm" onclick="decideAgentJob(${j.id},'reject')">Reject Payment</button>
+          </div>` : '<div class="muted" style="margin-top:6px">CFO role required to approve.</div>'}
+        </div>`;
+      }).join("");
+}
+
+window.cfoDecide = async (id, decision) => {
+  const note = prompt(`CFO note for ${decision} claim #${id}:`, "") ?? "";
+  const r = await api("/api/cfo/expenses/decide", { claim_id: id, decision, note });
+  if (r.error) return showToast(r.error, "bad");
+  showToast(`High-value claim #${id} ${decision}.`);
+  loadCFO();
+};
+
+window.decideAgentJob = async (id, act) => {
+  const r = await api("/api/" + act, {
+    job_id: id, approver: $("#cfoApprover").value, password: $("#cfoApproverPass").value,
+  });
+  if (r.error) return showToast(r.error, "bad");
+  showToast(`Agent job #${id} ${act}d.`);
+  loadCFO(); refreshIntegrity();
+};
+
+/* ---------- AUDITOR COMPLIANCE ---------- */
+let AUDIT_LOGS = [];
+async function loadAudit() {
+  const [ov, logs, jobs] = await Promise.all([api("/api/audit/overview"), api("/api/log"), api("/api/jobs")]);
+  AUDIT_LOGS = Array.isArray(logs) ? logs : [];
+  $("#auditChainPill").className = "pill " + (ov.integrity?.ok ? "ALLOW" : "DENY");
+  $("#auditChainPill").textContent = ov.integrity?.ok ? "Chain Verified" : `Tampered at row ${ov.integrity?.bad_row}`;
+
+  $("#auditKpis").innerHTML = [
+    { label: "Total Black Box Events", val: ov.total_events || 0, sub: "Immutable audit trail" },
+    { label: "Suspicious / 403 / Shield", val: ov.suspicious_count || 0, sub: "Blocked or denied actions" },
+    { label: "Tracked Approvals", val: ov.approval_events_count || 0, sub: "HR, Finance & CFO sign-offs" },
+    { label: "Leaves & Expenses", val: `${ov.leave_summary?.total || 0} / ${ov.expense_summary?.total || 0}`, sub: "Total governed workflows" },
+  ].map((k) => `<div class="kpi"><div class="kpi-label">${esc(k.label)}</div><div class="kpi-val">${esc(k.val)}</div><div class="kpi-sub">${esc(k.sub)}</div></div>`).join("");
+
+  $("#auditSuspiciousList").innerHTML = (ov.suspicious || []).length
+    ? ov.suspicious.map((e) => renderLogItem(e)).join("")
+    : '<p class="muted">No suspicious or blocked events detected.</p>';
+
+  $("#auditApprovalsList").innerHTML = (ov.approvals || []).length
+    ? ov.approvals.map((e) => renderLogItem(e)).join("")
+    : '<p class="muted">No approval events recorded yet.</p>';
+
+  const keepJob = $("#logJobFilter").value;
+  $("#logJobFilter").innerHTML = '<option value="">All Jobs</option>' + (Array.isArray(jobs) ? jobs : []).map((j) =>
+    `<option value="${j.id}">Job #${j.id} (${esc(j.task)} · ${esc(j.state)})</option>`
+  ).join("");
+  $("#logJobFilter").value = keepJob;
+
+  renderAuditLogList();
+  $("#logDecisionFilter").onchange = renderAuditLogList;
+  $("#logJobFilter").onchange = renderAuditLogList;
+}
+
+function renderLogItem(e) {
+  return `<details class="log-item">
+    <summary>#${e.id} ${pill(e.decision)} <b>${esc(e.agent_id)}</b> &rarr; <code>${esc(e.tool)}</code>
+      <span class="muted" style="margin-left:auto">${esc(e.time)}</span>
+    </summary>
+    <div style="margin-top:8px;font-size:12px;line-height:1.5">
+      <div><b>Reason:</b> ${esc(e.reason)}</div>
+      ${e.reasoning ? `<div><b>Details:</b> ${esc(e.reasoning)}</div>` : ""}
+      <div><b>Args:</b> <code>${esc(e.args)}</code></div>
+      ${e.output_preview ? `<div><b>Output (masked):</b><pre>${esc(e.output_preview)}</pre></div>` : ""}
+      <div class="muted" style="margin-top:4px">HMAC: <code>${esc((e.hash || "").slice(0, 24))}...</code></div>
+    </div>
+  </details>`;
+}
+
+function renderAuditLogList() {
+  const dec = $("#logDecisionFilter").value;
+  const jid = $("#logJobFilter").value;
+  const rows = [...AUDIT_LOGS].reverse().filter((e) => (!dec || e.decision === dec) && (!jid || String(e.job_id) === jid));
+  $("#auditLogList").innerHTML = rows.length ? rows.map(renderLogItem).join("") : '<p class="muted">No matching log events.</p>';
+}
+
+/* ---------- AGENT NETWORK & AI ---------- */
+async function loadAgents() {
+  const list = await api("/api/agents");
+  const renderList = () => {
+    const q = $("#agentSearch").value.toLowerCase();
+    const filtered = list.filter((a) => JSON.stringify(a).toLowerCase().includes(q));
+    $("#agentGrid").innerHTML = filtered.map((a) => `<div class="agent-card">
+      <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:6px">
+        <b>${esc(a.name)}</b><span class="role-badge">v${esc(a.version)}</span>
+      </div>
+      <div class="muted" style="font-size:12px;margin-bottom:8px"><code>${esc(a.id)}</code> · Owner: ${esc(a.owner)}</div>
+      <p style="font-size:13px;margin:0 0 10px;line-height:1.45">${esc(a.description)}</p>
+      <div style="font-size:11px;color:var(--muted);margin-bottom:4px">TOOLS</div>
+      <div>${a.allowed_tools.map((t) => `<span class="chip">${esc(t)}</span>`).join("")}</div>
+      <div style="font-size:11px;color:var(--muted);margin:8px 0 4px">SCOPES</div>
+      <div>${a.scopes.map((s) => `<span class="chip">${esc(s)}</span>`).join("")}</div>
+    </div>`).join("");
+  };
+  renderList();
+  $("#agentSearch").oninput = renderList;
+
+  const isAdmin = ME.role === "Admin";
+  $("#adminAgentTools").style.display = isAdmin ? "block" : "none";
+  if (!isAdmin) return;
+
+  const [wfs, ai, tools] = await Promise.all([api("/api/workflows"), api("/api/ai"), api("/api/tools")]);
+  const opts = list.map((a) => `<option value="${esc(a.id)}">${esc(a.id)} (${esc(a.name)})</option>`).join("");
+  $("#aiAgent").innerHTML = opts; $("#aiAgent").value = "finance-agent";
+  $("#callAgent").innerHTML = opts;
+  $("#callTool").innerHTML = tools.map((t) => `<option>${esc(t)}</option>`).join("");
+  $("#aiInfo").textContent = ai.configured ? `Model: ${ai.model}. Every tool call passes the Checkpoint.` : "AI key not configured. Set LLM_API_KEY and restart server (or use Fixed Workflows).";
+
+  window._WFS = wfs;
+  $("#wf").innerHTML = wfs.map((w) => `<option value="${esc(w.id)}">${esc(w.title)}</option>`).join("");
+  const renderWfParams = () => {
+    const w = wfs.find((x) => x.id === $("#wf").value);
+    if (!w) return;
+    $("#wfParams").innerHTML = Object.entries(w.params).map(([k, v]) =>
+      `<label>${esc(k)}</label><input data-param="${esc(k)}" value="${esc(v)}">`
+    ).join("");
+  };
+  renderWfParams();
+  $("#wf").onchange = renderWfParams;
+}
 
 function showJob(job) {
   let cls = "good", note = "Finished.";
-  if (job.state === "queued" || job.state === "running") { cls = "warn"; note = "Running in the background..."; }
-  if (job.state === "rejected") { cls = "bad"; note = "Rejected by a human. Nothing more was run."; }
-  if (job.state === "failed") { cls = "bad"; note = "Stopped safely: " + job.context.failure.reason; }
-  if (job.state === "waiting_approval") { cls = "warn"; note = "Paused. Open the Approvals tab to approve or reject."; }
-  let h = '<div class="msg ' + cls + '">Job #' + job.id + " " + pill(job.state) + "<br>" + esc(note) + "</div>";
-  for (const out of Object.values(job.context.results || {}))
-    h += "<pre>" + esc(JSON.stringify(out, null, 2)) + "</pre>";
-  if (job.context.answer) h += '<div class="msg"><b>AI answer:</b> ' + esc(job.context.answer) + "</div>";
+  if (job.state === "queued" || job.state === "running") { cls = "warn"; note = "Running in background..."; }
+  if (job.state === "rejected") { cls = "bad"; note = "Rejected by human approver."; }
+  if (job.state === "failed") { cls = "bad"; note = "Stopped safely: " + (job.context.failure?.reason || "error"); }
+  if (job.state === "waiting_approval") { cls = "warn"; note = "Paused at Checkpoint. CFO approval required."; }
+  let h = `<div class="msg ${cls}">Job #${job.id} ${pill(job.state)} — ${esc(note)}</div>`;
+  for (const out of Object.values(job.context.results || {})) h += `<pre>${esc(JSON.stringify(out, null, 2))}</pre>`;
+  if (job.context.answer) h += `<div class="msg good"><b>AI answer:</b> ${esc(job.context.answer)}</div>`;
   return h;
 }
-$("#aiBtn").onclick = async () => {
-  const job = await api("/api/ask", {agent_id: $("#aiAgent").value, request: $("#aiText").value});
-  if (job.error) { $("#aiOut").innerHTML = '<div class="msg bad">' + esc(job.error) + "</div>"; integrity(); return; }
-  follow(job, "#aiOut");
-};
-$("#runBtn").onclick = async () => {
-  const params = {};
-  document.querySelectorAll("[data-param]").forEach((i) => (params[i.dataset.param] = i.value));
-  const job = await api("/api/run", {task: $("#wf").value, params});
-  if (job.error) { $("#runOut").innerHTML = '<div class="msg bad">' + esc(job.error) + "</div>"; return; }
-  follow(job);
-};
-/* Poll a background job until it stops (finished, failed or waiting for a human). */
-const following = {};
-async function follow(job, box = "#runOut") {
+
+async function follow(job, box) {
   following[box] = job.id;
   while (job && following[box] === job.id) {
     $(box).innerHTML = showJob(job);
-    integrity();
+    refreshIntegrity();
     if (job.state !== "queued" && job.state !== "running") return;
-    await new Promise((done) => setTimeout(done, 500));
-    job = (await api("/api/jobs")).find((j) => j.id === following[box]);
+    await new Promise((r) => setTimeout(r, 500));
+    const jobs = await api("/api/jobs");
+    job = Array.isArray(jobs) ? jobs.find((j) => j.id === following[box]) : null;
   }
 }
-$("#callBtn").onclick = async () => {
-  let args;
-  try { args = JSON.parse($("#ar").value); }
-  catch (e) { $("#callOut").innerHTML = '<div class="msg bad">Args must be valid JSON</div>'; return; }
-  const r = await api("/api/call", {agent_id: $("#ag").value, tool: $("#tl").value, args});
-  if (r.error) { $("#callOut").innerHTML = '<div class="msg bad">' + esc(r.error) + "</div>"; return; }
-  let h = '<div class="msg">' + pill(r.decision) + " " + esc(r.reason) + "</div>";
-  if (r.output) h += "<pre>" + esc(JSON.stringify(r.output, null, 2)) + "</pre>";
-  $("#callOut").innerHTML = h;
-  integrity();
+
+$("#aiBtn").onclick = async () => {
+  const job = await api("/api/ask", { agent_id: $("#aiAgent").value, request: $("#aiText").value });
+  if (job.error) { $("#aiOut").innerHTML = `<div class="msg bad">${esc(job.error)}</div>`; return; }
+  follow(job, "#aiOut");
 };
 
-/* ---------- approvals ---------- */
-async function loadApprovals() {
-  const jobs = await api("/api/jobs?state=waiting_approval");
-  if (!jobs.length) { $("#waiting").innerHTML = '<p class="muted">Nothing is waiting.</p>'; return; }
-  $("#waiting").innerHTML = jobs.map((j) => {
-    const p = j.context.pending;
-    return '<div class="card"><b>Job #' + j.id + "</b> (" + esc(j.task) + ") wants to run <code>" + esc(p.tool) +
-      "</code> with <code>" + esc(JSON.stringify(p.args)) + '</code><br>' +
-      '<button class="btn" data-act="approve" data-id="' + j.id + '">Approve</button> ' +
-      '<button class="btn danger" data-act="reject" data-id="' + j.id + '">Reject</button></div>';
-  }).join("");
-}
-$("#waiting").addEventListener("click", async (e) => {
-  const act = e.target.dataset.act;
-  if (!act) return;
-  const r = await api("/api/" + act, {job_id: e.target.dataset.id, approver: $("#approver").value, password: $("#password").value});
-  if (r.error) alert(r.error);
-  await loadApprovals(); integrity();
-});
+$("#runBtn").onclick = async () => {
+  const params = {};
+  document.querySelectorAll("[data-param]").forEach((i) => { params[i.dataset.param] = i.value; });
+  const job = await api("/api/run", { task: $("#wf").value, params });
+  if (job.error) { $("#runOut").innerHTML = `<div class="msg bad">${esc(job.error)}</div>`; return; }
+  follow(job, "#runOut");
+};
 
-/* ---------- replay ---------- */
-async function loadReplay() {
-  const jobs = await api("/api/jobs");
-  const keep = $("#jobSel").value;
-  $("#jobSel").innerHTML = '<option value="">All events</option>' + jobs.map((j) =>
-    '<option value="' + j.id + '">Job #' + j.id + " (" + esc(j.task) + ", " + esc(j.state) + ")</option>").join("");
-  $("#jobSel").value = keep;
-  const log = await api("/api/log" + ($("#jobSel").value ? "?job_id=" + $("#jobSel").value : ""));
-  if (!log.length) { $("#logList").innerHTML = '<p class="muted">No events yet. Run a task first.</p>'; return; }
-  $("#logList").innerHTML = log.map((e) =>
-    "<details><summary>#" + e.id + " " + pill(e.decision) + " <b>" + esc(e.agent_id) + "</b> &rarr; " + esc(e.tool) + "</summary>" +
-    '<div class="kv"><b>Why it was decided:</b> ' + esc(e.reason) + "</div>" +
-    '<div class="kv"><b>Agent reasoning:</b> ' + esc(e.reasoning) + "</div>" +
-    '<div class="kv"><b>Arguments:</b> ' + esc(e.args) + "</div>" +
-    (e.output_preview ? '<div class="kv"><b>Output (masked):</b></div><pre>' + esc(e.output_preview) + "</pre>" : "") +
-    '<div class="muted">' + esc(e.time) + " | hash " + esc(e.hash.slice(0, 16)) + "...</div></details>").join("");
-}
-$("#jobSel").onchange = loadReplay;
+$("#callBtn").onclick = async () => {
+  let args;
+  try { args = JSON.parse($("#callArgs").value); }
+  catch (_) { $("#callOut").innerHTML = '<div class="msg bad">Args must be valid JSON.</div>'; return; }
+  const r = await api("/api/call", { agent_id: $("#callAgent").value, tool: $("#callTool").value, args });
+  if (r.error) { $("#callOut").innerHTML = `<div class="msg bad">${esc(r.error)}</div>`; return; }
+  $("#callOut").innerHTML = `<div class="msg">${pill(r.decision)} ${esc(r.reason)}</div>` +
+    (r.output ? `<pre>${esc(JSON.stringify(r.output, null, 2))}</pre>` : "");
+  refreshIntegrity();
+};
 
-/* ---------- memory ---------- */
+/* ---------- MEMORY ---------- */
 async function loadMemory() {
   const m = await api("/api/memory");
-  $("#memTable").innerHTML = table(m, [["team", "Team"], ["agent_id", "Written by"], ["key", "Key"], ["value", "Value"], ["updated_at", "Updated"]]);
+  $("#memTable").innerHTML = renderTable(m, [
+    { label: "Team", html: (r) => `<span class="role-badge">${esc(r.team)}</span>` },
+    { label: "Written By", html: (r) => `<code>${esc(r.agent_id)}</code>` },
+    { label: "Key", html: (r) => `<code>${esc(r.key)}</code>` },
+    { label: "Decrypted Value", key: "value" },
+    { label: "Updated", key: "updated_at" },
+  ]);
 }
 
-function refresh(tab) {
-  integrity();
-  const active = tab || document.querySelector("section.active").id;
-  if (active === "directory") loadDirectory();
-  if (active === "run") loadRun();
-  if (active === "approvals") loadApprovals();
-  if (active === "replay") loadReplay();
-  if (active === "memory") loadMemory();
+/* ---------- ADMIN USERS & ROLES ---------- */
+async function loadAdminUsers() {
+  const list = await api("/api/admin/users");
+  const roles = ["Admin", "Employee", "HR", "Finance", "CFO", "Auditor"];
+  $("#adminUsersTable").innerHTML = renderTable(list, [
+    { label: "ID", html: (r) => `#${r.id}` },
+    { label: "Username", html: (r) => `<b>${esc(r.username)}</b>` },
+    { label: "Name", key: "display_name" },
+    { label: "Dept / Emp ID", html: (r) => `${esc(r.department)} ${r.employee_id ? `· <code>${esc(r.employee_id)}</code>` : ""}` },
+    {
+      label: "Assigned Role",
+      html: (r) => `<select style="width:auto" onchange="changeRole(${r.id}, this.value)">${
+        roles.map((role) => `<option${role === r.role ? " selected" : ""}>${role}</option>`).join("")
+      }</select>`,
+    },
+    { label: "Status", html: (r) => r.active ? '<span class="pill active-pill">Active</span>' : '<span class="pill disabled-pill">Disabled</span>' },
+    {
+      label: "Toggle",
+      html: (r) => r.username === ME.username ? '<span class="muted">You</span>' :
+        `<button class="btn secondary sm" onclick="toggleUser(${r.id}, ${r.active ? "false" : "true"})">${r.active ? "Disable" : "Enable"}</button>`,
+    },
+  ]);
 }
-async function startDashboard() {
-  const me = await api("/api/me");
-  if (me.error) { location.href = "/login"; return; }
-  $("#signedIn").textContent = me.display_name + " · " + me.role;
-  const tabs = {
-    Admin: ["directory", "run", "approvals", "replay", "memory"],
-    CFO: ["approvals"],
-    Auditor: ["directory", "replay", "memory"],
-    Employee: [], HR: [], Finance: []
-  }[me.role] || [];
-  document.querySelectorAll("#tabs button").forEach((b) => b.hidden = !tabs.includes(b.dataset.tab));
-  $("#reset").hidden = me.role !== "Admin";
-  document.querySelectorAll("main section").forEach((s) => s.classList.toggle("active", tabs[0] === s.id));
-  document.querySelectorAll("#tabs button").forEach((b) => b.classList.toggle("active", tabs[0] === b.dataset.tab));
-  if (!tabs.length) {
-    document.querySelector("main").innerHTML =
-      '<div class="card"><h2>Welcome, ' + esc(me.display_name) + '</h2><p class="muted">You are signed in as ' +
-      esc(me.role) + '. Manual request forms for this role are not part of this first version.</p></div>';
-    return;
-  }
-  refresh(tabs[0]);
+
+$("#createUserForm").onsubmit = async (e) => {
+  e.preventDefault();
+  const r = await api("/api/admin/users", {
+    username: $("#newUser").value,
+    display_name: $("#newDisplay").value,
+    role: $("#newRole").value,
+    department: $("#newDept").value,
+    employee_id: $("#newEmpId").value,
+    password: $("#newPass").value,
+  });
+  if (r.error) return showToast(r.error, "bad");
+  $("#newUser").value = ""; $("#newDisplay").value = ""; $("#newEmpId").value = ""; $("#newPass").value = "";
+  showToast(`Created ${r.role} account for ${r.username}.`);
+  loadAdminUsers();
+};
+
+window.changeRole = async (userId, role) => {
+  const r = await api("/api/admin/users/role", { user_id: userId, role });
+  if (r.error) return showToast(r.error, "bad");
+  showToast(`Updated ${r.username} to ${r.role}.`);
+};
+
+window.toggleUser = async (userId, active) => {
+  const r = await api("/api/admin/users/status", { user_id: userId, active });
+  if (r.error) return showToast(r.error, "bad");
+  showToast(`${r.username} is now ${active ? "enabled" : "disabled"}.`);
+  loadAdminUsers();
+};
+
+/* ---------- ADMIN SETTINGS & RESET ---------- */
+async function loadAdminSettings() {
+  const s = await api("/api/admin/settings");
+  $("#setLimit").value = s.approval_limit || "50000";
+  $("#setBudget").value = s.monthly_budget || "500000";
+  $("#setLeave").value = s.annual_leave_allowance || "24";
+  $("#setShield").value = s.shield_strict_mode || "true";
 }
-$("#logout").onclick = async () => { await api("/api/logout", {}); location.href = "/login"; };
-startDashboard();
+
+$("#settingsForm").onsubmit = async (e) => {
+  e.preventDefault();
+  const r = await api("/api/admin/settings", {
+    approval_limit: $("#setLimit").value,
+    monthly_budget: $("#setBudget").value,
+    annual_leave_allowance: $("#setLeave").value,
+    shield_strict_mode: $("#setShield").value,
+  });
+  if (r.error) return showToast(r.error, "bad");
+  showToast("System settings updated and recorded in Black Box.");
+};
+
+$("#openResetBtn").onclick = () => { $("#resetPass").value = ""; $("#resetOut").innerHTML = ""; $("#resetBox").showModal(); };
+$("#resetCancel").onclick = () => $("#resetBox").close();
+$("#resetOk").onclick = async () => {
+  const r = await api("/api/reset", { approver: $("#resetName").value, password: $("#resetPass").value });
+  $("#resetPass").value = "";
+  if (r.error) { $("#resetOut").innerHTML = `<div class="msg bad">${esc(r.error)}</div>`; return; }
+  $("#resetBox").close();
+  showToast("Demo data reset cleanly.");
+  refreshIntegrity();
+};
+
+/* ---------- RBAC MATRIX ---------- */
+function loadRbacMatrix() {
+  const rows = [
+    { feature: "Create users & assign roles", Admin: "Full", Employee: "403", HR: "403", Finance: "403", CFO: "403", Auditor: "403" },
+    { feature: "System settings & demo reset", Admin: "Full", Employee: "403", HR: "403", Finance: "403", CFO: "403", Auditor: "403" },
+    { feature: "Submit leave & expense requests", Admin: "Yes", Employee: "Own", HR: "Own", Finance: "Own", CFO: "Own", Auditor: "403 (RO)" },
+    { feature: "View employee records & approve leave", Admin: "Read", Employee: "403", HR: "Full", Finance: "403", CFO: "403", Auditor: "Read" },
+    { feature: "Verify bills & process expenses", Admin: "Read", Employee: "403", HR: "403", Finance: "Full", CFO: "Read", Auditor: "Read" },
+    { feature: "Financial reports & high-value approvals", Admin: "Read", Employee: "403", HR: "403", Finance: "Read", CFO: "Full", Auditor: "Read" },
+    { feature: "Black Box audit logs & suspicious alerts", Admin: "Read", Employee: "403", HR: "403", Finance: "403", CFO: "403", Auditor: "Read" },
+    { feature: "AI Agents & Checkpoint tool execution", Admin: "Full", Employee: "403", HR: "Onboard", Finance: "Expense", CFO: "Approve", Auditor: "Read" },
+  ];
+  const badge = (v) => v.startsWith("403") ? `<span class="pill DENY">${esc(v)}</span>`
+    : v === "Full" || v === "Yes" ? `<span class="pill ALLOW">${esc(v)}</span>`
+    : `<span class="pill info-pill">${esc(v)}</span>`;
+  $("#rbacMatrixTable").innerHTML = renderTable(rows, [
+    { label: "Capability", key: "feature" },
+    ...["Admin", "Employee", "HR", "Finance", "CFO", "Auditor"].map((r) => ({ label: r, html: (row) => badge(row[r]) })),
+  ]);
+}
+
+/* ---------- BOOTSTRAP ---------- */
+async function boot() {
+  ME = await api("/api/me");
+  if (ME.error) return;
+  const initials = (ME.display_name || ME.username || "U").split(/\s+/).map((w) => w[0]).join("").slice(0, 2).toUpperCase();
+  $("#userAvatar").textContent = initials;
+  $("#userName").textContent = ME.display_name;
+  $("#userRoleBadge").textContent = ME.role;
+  $("#userDept").textContent = ME.department || "";
+  buildNav(ME.role);
+  switchView("overview");
+}
+
+boot();
 </script>
 </body>
 </html>

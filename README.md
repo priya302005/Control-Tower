@@ -10,20 +10,23 @@ Python 3.9+ and one package.
     cd controltower
     python server.py        # open http://127.0.0.1:8000
     python tests.py
+    python rbac_tests.py
 
-## Create human user accounts (do this first)
+## First-Time Login & 6-Role RBAC Setup
 
-The dashboard now requires a human account. From the `controltower` folder, run:
+Every user must sign in at `http://127.0.0.1:8000/login`.
 
-    python create_user.py
+- **First run in browser**: If no accounts exist yet, `/login` opens the **Create Initial Admin Account** screen so you can create the first `Admin` user right away.
+- **CLI alternative**: From `controltower/`, run `python create_user.py` to create accounts locally.
+- **Role Management**: Once signed in as `Admin`, open **Users & Roles** to create staff accounts and assign any of the six roles:
+  - **Admin**: Create users, assign roles, configure system settings, run AI/workflows, view all activity
+  - **Employee**: Submit leave requests and expense claims, track own requests and balances
+  - **HR**: View employee records, approve or reject leave requests, trigger HR onboarding
+  - **Finance**: Verify bills and receipts, settle expenses within limit, escalate high-value claims to CFO
+  - **CFO**: Review department budget reports, approve high-value expenses and paused agent payments
+  - **Auditor**: Read-only compliance center (Black Box replay, approval trails, suspicious/403 alert detection)
 
-Enter a username, display name, one of `Admin`, `Employee`, `HR`, `Finance`, `CFO`, or `Auditor`, and a password of at least 8 characters. Repeat the command for each account. There is no public sign-up page; only someone with local access to the project can create accounts. User password hashes are stored in SQLite.
-
-Sign in at http://127.0.0.1:8000/login. Admin accounts can run agents and workflows; CFO accounts can access the approval queue; Auditor accounts can view the agent directory, audit replay and memory. Employee, HR and Finance accounts can sign in, but their request forms are not included in this first step.
-
-Run authentication tests with:
-
-    python user_tests.py
+Unauthorized API calls return `403 Forbidden` and are automatically recorded in the Black Box ledger.
 
 ## Set the approver password (do this first)
 
