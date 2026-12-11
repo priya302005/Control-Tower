@@ -463,11 +463,9 @@ def load_env():
 
 
 class ControlTowerServer(ThreadingHTTPServer):
-    allow_reuse_address = False
+    allow_reuse_address = True
 
     def server_bind(self):
-        if hasattr(socket, "SO_EXCLUSIVEADDRUSE"):
-            self.socket.setsockopt(socket.SOL_SOCKET, socket.SO_EXCLUSIVEADDRUSE, 1)
         super().server_bind()
 
 
