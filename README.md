@@ -1,113 +1,151 @@
 # Control Tower
 
-A governed network of agents. vlinder AI Agent Hackathon, Track 3.
+A governed network of AI agents for an organisation.
+Built for the **vlinder AI Agent Hackathon, Track 3**.
 
-## Run
+Agents work for the HR, Finance, IT and Communications teams. Every tool call passes
+through one Checkpoint that checks identity and permission, screens for unsafe content,
+asks a person to approve risky payments and records the decision.
+All data in this project is fictitious.
 
-Python 3.9+ and one package.
+## Features
 
-    pip install -r requirements.txt
-    cd controltower
-    python server.py        # open http://127.0.0.1:8000
-    python tests.py
-    python rbac_tests.py
-
-## First-Time Login & 6-Role RBAC Setup
-
-Every user must sign in at `http://127.0.0.1:8000/login`.
-
-- **First run in browser**: If no accounts exist yet, `/login` opens the **Create Initial Admin Account** screen so you can create the first `Admin` user right away.
-- **CLI alternative**: From `controltower/`, run `python create_user.py` to create accounts locally.
-- **Role Management**: Once signed in as `Admin`, open **Users & Roles** to create staff accounts and assign any of the six roles:
-  - **Admin**: Create users, assign roles, configure system settings, run AI/workflows, view all activity
-  - **Employee**: Submit leave requests and expense claims, track own requests and balances
-  - **HR**: View employee records, approve or reject leave requests, trigger HR onboarding
-  - **Finance**: Verify bills and receipts, settle expenses within limit, escalate high-value claims to CFO
-  - **CFO**: Review department budget reports, approve high-value expenses and paused agent payments
-  - **Auditor**: Read-only compliance center (Black Box replay, approval trails, suspicious/403 alert detection)
-
-Unauthorized API calls return `403 Forbidden` and are automatically recorded in the Black Box ledger.
-
-## Set the approver password (do this first)
-
-    cd controltower
-    python set_password.py CFO
-
-You type it twice and it stays hidden. Only a salted hash is saved, in
-`approvers.json`, which Git ignores. It is needed to approve or reject a payment
-and to reset the demo data. Five wrong tries lock that approver for a minute.
-For the second approver: `python set_password.py Finance Manager`.
-
-## Turn on the AI agent
-
-Create a free API key at https://console.groq.com, then set it in the same
-terminal before starting the server (Windows PowerShell):
-
-    $env:LLM_API_KEY = "paste-your-key"
-    python server.py
-
-On macOS or Linux use `export LLM_API_KEY=paste-your-key`. Never commit the key.
-To use another OpenAI-compatible service, also set `LLM_URL` and `LLM_MODEL`.
-A local Ollama model needs no key: `LLM_URL=http://localhost:11434/v1`.
-
-## How it fits together
-
-    Dashboard (index.html) -> server.py -> agents.py (background runner)
-                                               |
-                                               v
-                            core.py CHECKPOINT: badge -> permission -> Shield -> approval
-                                               |
-                                      tools / data / memory -> Black Box
-
-There are two ways to run an agent. "Ask an AI agent" lets a model choose the
-tools. The fixed workflows need no model and are repeatable. Both go through the
-same Checkpoint. The model gets only that agent's tools and only masked data, and
-every payment it proposes waits for a person. All data is fictitious.
-
-## Agent handoffs
-
-In AI mode an agent can ask another one for help (`can_ask` in `data.py`). The
-request passes through the Checkpoint, the helper uses its own badge and tools,
-and a helper cannot pass the work on again. Try `hr-agent` with:
-"Employee E003 joins today. Ask IT for a laptop ticket and ask Comms to email
-all-staff a welcome."
-
-## Track 3 requirements
-
-| Requirement | Where | Try it |
+| Track 3 requirement | How it is met | Where to see it |
 |---|---|---|
-| Agent Directory | `data.AGENTS` | Agent Directory tab, search box |
-| Background Runner | `agents.py` | Run "Pay an expense": it pauses; approve it |
-| Long-term Memory | `memory` table, scoped by team | Memory tab (auditor view of all teams) |
-| Agent Badges | per-agent secret, tools and scopes | Call `get_payroll` as `hr-agent` |
-| Checkpoint | `core.checkpoint` | Every row in Black Box replay |
-| Shield | injection, signature and PII checks | The three "Attack" workflows |
-| Black Box Recorder | HMAC hash chain | Replay tab and the integrity badge |
+| Agent Directory | Description, owner and version for each agent, with search | Agent Directory tab |
+| Background Runner | Jobs run in the background, pause for approval and resume | "Pay an expense" workflow |
+| Long-term Memory | Saved across sessions, encrypted, scoped by team | Memory tab |
+| Agent Badges | A separate secret, tool list and scopes for each agent | `get_payroll` as `hr-agent` is denied |
+| Checkpoint | One function, `core.checkpoint`, for every tool call | Black Box replay |
+| Shield | Checks for hidden instructions, altered replies and personal data | The three "Attack" workflows |
+| Black Box Recorder | Chained (HMAC) log with reasons that shows tampering | Replay tab and integrity badge |
 
-## Demo script (about 3 minutes)
+## Requirements
 
-1. Agent Directory: four teams, each with its own owner, version and tools.
-2. Run "Onboard a new joiner": three agents hand work to each other.
-3. Run "Pay an expense": pauses for the CFO. Restart the server, then approve.
-4. Run the three attacks: each is stopped by the Shield.
-5. Try `get_payroll` as `hr-agent` (denied), then as `finance-agent` (salary masked).
-6. Black Box replay: pick a job and open the entries.
+- Python 3.9 or later
+- One package, `cryptography`
 
-## Limitations (prototype)
+## Setup
 
-- Approvals and reset need a password. Viewing the dashboard and running tasks do not.
-- The password crosses plain HTTP, which is acceptable only on 127.0.0.1.
-- The server listens on 127.0.0.1 only. Do not expose it to a network.
-- The Shield uses pattern matching. A reworded attack can get past it; the
-  permissions and approval step are the second line of defence.
-- Memory values are encrypted with a key per team. Memory names, job history and
-  the log are not encrypted; personal data in the log is masked.
-- The memory keys sit in `controltower.db.memkeys` beside the database. This protects
-  a copied database file, not a copied folder. The Memory tab shows values decrypted.
-- Job history can hold a readable copy of a value an agent recalled.
-- Someone who controls the whole folder, including the log key, could rewrite history.
-- Badges live in one process; a real deployment would issue short-lived tokens.
+Windows PowerShell, from the project folder:
+
+```powershell
+pip install -r requirements.txt
+cd controltower
+python set_password.py CFO
+python server.py
+```
+
+Then open <http://127.0.0.1:8000>. Press `Ctrl+C` to stop the server.
+
+- `set_password.py CFO` sets the password used to approve or reject agent payments and
+  to reset demo data. You type it twice and only a salted hash is saved.
+- For a second approver, run `python set_password.py Finance Manager`.
+- On macOS or Linux the commands are the same (use `python3` if needed).
+
+### First sign-in
+
+If no account exists, the sign-in page asks you to create the first **Admin**.
+The Admin then creates the other accounts under **Users & Roles**.
+You can also create accounts with `python create_user.py`.
+
+| Role | What the role does |
+|---|---|
+| Admin | Manages users and settings, runs agents, views all activity |
+| Employee | Submits leave requests and expense claims |
+| HR | Views employee records, decides leave requests, starts onboarding |
+| Finance | Verifies and settles expense claims, escalates high-value ones |
+| CFO | Reviews budgets, approves high-value expenses and paused payments |
+| Auditor | Read-only view of the audit log |
+
+Create a separate account for each role in a demo, because nobody can approve their
+own leave request or expense claim.
+
+## AI mode (optional)
+
+The fixed workflows need no AI key. To let a model choose the tools, create a free key
+at <https://console.groq.com> and set it before starting the server:
+
+```powershell
+$env:LLM_API_KEY = "paste-your-key"
+python server.py
+```
+
+You can instead put `LLM_API_KEY=paste-your-key` in a file named `.env` inside
+`controltower/`. Git ignores this file. **Never commit your key.**
+
+- macOS or Linux: `export LLM_API_KEY=paste-your-key`
+- Another OpenAI-compatible service: also set `LLM_URL` and `LLM_MODEL`
+- Local Ollama (no key needed): `LLM_URL=http://localhost:11434/v1`, with `LLM_MODEL`
+  set to a model you have installed
+
+The model sees only the chosen agent's tools and masked data. Every payment it proposes
+waits for a person.
+
+## Architecture
+
+```
+Dashboard (index.html)
+        |
+   server.py          sign-in, sessions, role checks
+        |
+   agents.py          background runner, workflows, AI mode
+        |
+   core.py            CHECKPOINT: badge -> permission -> Shield -> approval
+        |
+   tools and data     SQLite, encrypted memory  ----->  Black Box log
+```
+
+| File | Purpose |
+|---|---|
+| `server.py` | Web server and API |
+| `agents.py` | Jobs, workflows and approvals |
+| `core.py` | Checkpoint, Shield, masking and Black Box |
+| `data.py` | Agents and fictitious records |
+| `users.py`, `auth.py` | User accounts and approver passwords |
+| `vault.py` | Memory encryption |
+| `workflows_db.py` | Leave, expense claims and settings |
+| `llm.py` | Connection to the AI model |
+| `index.html`, `login.html` | Dashboard and sign-in page |
+
+In AI mode an agent can ask another agent for help. The helper uses its own badge and
+tools and cannot pass the work on again. Try `hr-agent` with:
+"Employee E003 joins today. Ask IT for a laptop ticket and ask Comms to email all-staff
+a welcome."
+
+## Demo (about 3 minutes)
+
+1. Open the Agent Directory: four teams, each with its own owner, version and tools.
+2. Run **Onboard a new joiner**: three agents pass work to each other.
+3. Run **Pay an expense**: it pauses. Restart the server, then approve it as CFO.
+4. Run the three **Attack** workflows: the Shield stops each one.
+5. Call `get_payroll` as `hr-agent` (denied), then as `finance-agent` (salary hidden).
+6. Open the Black Box replay, pick a job and read the entries.
+
+## Tests
+
+From the `controltower` folder:
+
+```powershell
+python tests.py          # core: 34 tests
+python rbac_tests.py     # sign-in and roles: 5 tests
+python form_tests.py     # leave and expense rules: 10 tests
+python evidence.py       # 12 demo scenarios, writes ../EVIDENCE.md
+```
+
+Results are recorded in [EVIDENCE.md](EVIDENCE.md).
+
+## Limitations
+
+This is a prototype.
+
+- The Shield and masking match patterns, so reworded text or unusual formats can get past.
+- Known faults: an instruction split by markup tags is not detected; a phone number sent
+  as a number is not masked in the log; one AI reply is not limited in how many tools it
+  can call, and a malformed reply can leave a job stuck; a payment for an unknown
+  employee reaches approval instead of being refused.
+- It listens only on `127.0.0.1` and uses plain HTTP. Do not expose it to a network.
+- Memory values are encrypted, but memory names and job history are not. The keys are
+  stored beside the database.
+- Someone who controls the whole project folder could rewrite the log.
 - Emails, payments and tickets are simulated.
-- The AI can choose the wrong tool or give a wrong answer. Only the permissions,
-  Shield and approval step are enforced by code.
-- Masking is pattern based, so names and unusual formats still reach the model.
