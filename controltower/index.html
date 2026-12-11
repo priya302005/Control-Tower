@@ -52,6 +52,9 @@
   dialog { background:var(--card); color:var(--text); border:1px solid var(--line); border-radius:10px; padding:20px; min-width:300px; }
   .row { display:flex; gap:12px; flex-wrap:wrap; }
   .row > div { flex:1; min-width:180px; }
+  #agentTable, #memTable { overflow-x:auto; }
+  .kv, pre, code { overflow-wrap:anywhere; }
+  @media (max-width:600px) { header, nav, main { padding-left:12px; padding-right:12px; } }
 </style>
 </head>
 <body>
@@ -109,10 +112,13 @@
   <section id="approvals">
     <div class="card">
       <h2>Jobs waiting for a human</h2>
-      <label for="approver">Approver</label>
-      <select id="approver"><option>CFO</option><option>Finance Manager</option></select>
-      <label for="password">Password</label>
-      <input id="password" type="password" autocomplete="current-password">
+      <div id="decideFields">
+        <label for="approver">Approver</label>
+        <select id="approver"><option>CFO</option><option>Finance Manager</option></select>
+        <label for="password">Approver password (set with set_password.py)</label>
+        <input id="password" type="password" autocomplete="current-password">
+      </div>
+      <p class="muted" id="viewOnly" hidden>View only. Sign in with a CFO account to approve or reject.</p>
       <div id="waiting" style="margin-top:12px"></div>
     </div>
   </section>
@@ -152,6 +158,10 @@ const pill = (t) => '<span class="pill ' + esc(t) + '">' + esc(t) + '</span>';
 async function api(path, body) {
   const opts = body ? {method: "POST", headers: {"Content-Type": "application/json"}, body: JSON.stringify(body)} : {};
   const r = await fetch(path, opts);
+  if (r.status === 401) {           // signed out, for example after a server restart
+    location.href = "/login";
+    return new Promise(() => {});   // stop here while the sign-in page loads
+  }
   return r.json();
 }
 
@@ -282,15 +292,16 @@ $("#callBtn").onclick = async () => {
 };
 
 /* ---------- approvals ---------- */
+let role = "";
 async function loadApprovals() {
   const jobs = await api("/api/jobs?state=waiting_approval");
   if (!jobs.length) { $("#waiting").innerHTML = '<p class="muted">Nothing is waiting.</p>'; return; }
   $("#waiting").innerHTML = jobs.map((j) => {
     const p = j.context.pending;
     return '<div class="card"><b>Job #' + j.id + "</b> (" + esc(j.task) + ") wants to run <code>" + esc(p.tool) +
-      "</code> with <code>" + esc(JSON.stringify(p.args)) + '</code><br>' +
-      '<button class="btn" data-act="approve" data-id="' + j.id + '">Approve</button> ' +
-      '<button class="btn danger" data-act="reject" data-id="' + j.id + '">Reject</button></div>';
+      "</code> with <code>" + esc(JSON.stringify(p.args)) + "</code><br>" +
+      (role === "CFO" ? '<button class="btn" data-act="approve" data-id="' + j.id + '">Approve</button> ' +
+        '<button class="btn danger" data-act="reject" data-id="' + j.id + '">Reject</button>' : "") + "</div>";
   }).join("");
 }
 $("#waiting").addEventListener("click", async (e) => {
@@ -339,6 +350,9 @@ async function startDashboard() {
   const me = await api("/api/me");
   if (me.error) { location.href = "/login"; return; }
   $("#signedIn").textContent = me.display_name + " · " + me.role;
+  role = me.role;
+  $("#decideFields").hidden = role !== "CFO";
+  $("#viewOnly").hidden = role === "CFO";
   const tabs = {
     Admin: ["directory", "run", "approvals", "replay", "memory"],
     CFO: ["approvals"],

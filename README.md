@@ -19,7 +19,8 @@ The dashboard now requires a human account. From the `controltower` folder, run:
 
 Enter a username, display name, one of `Admin`, `Employee`, `HR`, `Finance`, `CFO`, or `Auditor`, and a password of at least 8 characters. Repeat the command for each account. There is no public sign-up page; only someone with local access to the project can create accounts. User password hashes are stored in SQLite.
 
-Sign in at http://127.0.0.1:8000/login. Admin accounts can run agents and workflows; CFO accounts can access the approval queue; Auditor accounts can view the agent directory, audit replay and memory. Employee, HR and Finance accounts can sign in, but their request forms are not included in this first step.
+Sign in at http://127.0.0.1:8000/login. To use two accounts at once, open the second
+in a private window, because one browser keeps only one sign-in. Admin accounts can run agents and workflows; CFO accounts can access the approval queue; Auditor accounts can view the agent directory, audit replay and memory. Employee, HR and Finance accounts can sign in, but their request forms are not included in this first step.
 
 Run authentication tests with:
 
@@ -85,7 +86,8 @@ all-staff a welcome."
 
 1. Agent Directory: four teams, each with its own owner, version and tools.
 2. Run "Onboard a new joiner": three agents hand work to each other.
-3. Run "Pay an expense": pauses for the CFO. Restart the server, then approve.
+3. As Admin, run "Pay an expense": it pauses. Restart the server, then sign in as
+   CFO and approve with the approver password.
 4. Run the three attacks: each is stopped by the Shield.
 5. Try `get_payroll` as `hr-agent` (denied), then as `finance-agent` (salary masked).
 6. Black Box replay: pick a job and open the entries.

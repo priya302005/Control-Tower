@@ -89,7 +89,7 @@ class Handler(BaseHTTPRequestHandler):
             "/api/workflows": ("Admin",),
             "/api/ai": ("Admin",),
             "/api/tools": ("Admin",),
-            "/api/jobs": ("Admin", "HR", "Finance", "CFO", "Auditor"),
+            "/api/jobs": ("Admin", "CFO", "Auditor"),
             "/api/log": ("Admin", "Auditor"),
             "/api/memory": ("Admin", "Auditor"),
             "/api/integrity": ("Admin", "Auditor", "CFO"),
@@ -125,6 +125,8 @@ class Handler(BaseHTTPRequestHandler):
             return self._send(403, {"error": "forbidden"})
         try:
             n = int(self.headers.get("Content-Length", 0))
+            # Always read the whole request first: refusing with unread data can drop
+            # the connection before the browser sees the error message.
             body = json.loads(self.rfile.read(n) or b"{}")
             path = urlparse(self.path).path
             if path == "/api/login":
@@ -194,6 +196,8 @@ if __name__ == "__main__":
     load_env()
     core.setup()
     users.setup()
+    if not users.count():
+        print("No accounts yet. Stop the server and run:  python create_user.py")
     agents.start_worker()
     print(f"Control Tower dashboard: http://127.0.0.1:{PORT}   (Ctrl+C to stop)")
     ThreadingHTTPServer(("127.0.0.1", PORT), Handler).serve_forever()

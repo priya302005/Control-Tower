@@ -46,11 +46,18 @@ def _hash(password, salt):
                                bytes.fromhex(salt), ITERATIONS).hex()
 
 
+def count():
+    with _connect() as con:
+        return con.execute("SELECT COUNT(*) FROM users").fetchone()[0]
+
+
 def create_user(username, display_name, role, password):
     username = str(username).strip()
     display_name = str(display_name).strip()
     if not username or len(username) > 80 or not display_name or len(display_name) > 120:
         raise ValueError("Enter a valid username and display name.")
+    # Accept "admin" or "cfo" as well as "Admin" or "CFO".
+    role = next((r for r in ROLES if r.lower() == str(role).strip().lower()), role)
     if role not in ROLES:
         raise ValueError("Role must be one of: " + ", ".join(ROLES))
     if len(password) < MIN_PASSWORD_LENGTH:

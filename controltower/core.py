@@ -85,8 +85,11 @@ def setup():
 
 
 def reset_db():
+    """Clears the demo data. User accounts live in the same database and are kept."""
     with LOCK:
-        for path in (DB_PATH, DB_PATH + ".key", DB_PATH + ".head", _memory_keys()):
+        for table in ("agents", "jobs", "log", "memory"):
+            _execute("DROP TABLE IF EXISTS " + table)
+        for path in (DB_PATH + ".key", DB_PATH + ".head", _memory_keys()):
             if os.path.exists(path):
                 os.remove(path)
         setup()
