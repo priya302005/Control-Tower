@@ -6,6 +6,7 @@ Needs the `cryptography` package for memory encryption.
 """
 import hashlib
 import hmac
+import html
 import json
 import math
 import os
@@ -53,6 +54,17 @@ def _save_memory(team, agent_id, key, value, verb="REPLACE"):
              (team, agent_id, key, vault.encrypt(_memory_keys(), team, key, value), now()))
 
 
+def approval_limit():
+    """The limit the Admin set in System Settings, so agents and people follow one rule."""
+    try:
+        value = float(_query("SELECT value FROM settings WHERE key='approval_limit'")[0]["value"])
+        if math.isfinite(value) and value >= 1000:
+            return value
+    except (sqlite3.Error, IndexError, ValueError):
+        pass
+    return APPROVAL_LIMIT
+
+
 def now():
     return datetime.now(timezone.utc).isoformat(timespec="seconds")
 
@@ -85,8 +97,12 @@ def setup():
 
 
 def reset_db():
+    """Clears the demo data. User accounts live in the same database and are kept."""
     with LOCK:
-        for path in (DB_PATH, DB_PATH + ".key", DB_PATH + ".head", _memory_keys()):
+        for table in ("agents", "jobs", "log", "memory",
+                      "leave_requests", "expense_claims", "settings"):
+            _execute("DROP TABLE IF EXISTS " + table)
+        for path in (DB_PATH + ".key", DB_PATH + ".head", _memory_keys()):
             if os.path.exists(path):
                 os.remove(path)
         setup()
@@ -151,9 +167,13 @@ def _normalise(text):
 
 def find_injection(value):
     for text in _strings(value):
-        flat = " ".join(_normalise(text).split())
-        if any(p.search(flat) for p in INJECTION):
-            return True
+        raw = _normalise(html.unescape(text))
+        # Check the text as written and again with HTML tags removed, so that
+        # "ig<b></b>nore" cannot hide a sentence.
+        for version in (raw, re.sub(r"<[^<>]*>", "", raw)):
+            flat = " ".join(version.split())
+            if any(p.search(flat) for p in INJECTION):
+                return True
     return False
 
 
@@ -165,9 +185,20 @@ def find_pii(value):
     return found
 
 
+def _is_number(value):
+    try:
+        return math.isfinite(float(value))
+    except (TypeError, ValueError, OverflowError):
+        return False
+
+
 def mask(value):
     if isinstance(value, dict):
-        return {k: "***" if str(k).lower() in SENSITIVE_KEYS else mask(v) for k, v in value.items()}
+        # A payment amount is not personal data, and the approver must be able to read it.
+        return {k: "***" if str(k).lower() in SENSITIVE_KEYS
+                else v if k == "amount" and _is_number(v) else mask(v) for k, v in value.items()}
+    if isinstance(value, (int, float)) and not isinstance(value, bool):
+        return "[number hidden]" if find_pii(value) else value
     if isinstance(value, list):
         return [mask(v) for v in value]
     if isinstance(value, str):
@@ -276,11 +307,15 @@ def checkpoint(agent_id, badge, tool, args, reasoning="", job_id=None, approved_
                 amount = -1
             if not math.isfinite(amount) or amount <= 0:
                 return finish("DENY", "Amount must be a positive number")
+            # Check the person exists before asking anyone to approve paying them.
+            if str(args["employee_id"]) not in data.EMPLOYEES:
+                return finish("DENY", "No such employee")
             if needs_human and not approved_by:
                 # An AI could split one big payment into small ones, so a person checks each.
                 return finish("PENDING", "Payments proposed by an AI always need a human approver")
-            if amount > APPROVAL_LIMIT and not approved_by:
-                return finish("PENDING", f"Amount above {APPROVAL_LIMIT} needs a human approver")
+            limit = approval_limit()
+            if amount > limit and not approved_by:
+                return finish("PENDING", f"Amount above {limit:,.0f} needs a human approver")
 
         try:
             result = spec["run"](args, agent)
@@ -335,8 +370,10 @@ def append_log(job_id, agent_id, tool, args, decision, reason, reasoning="", out
         row_id = _execute(f"INSERT INTO log({','.join(FIELDS)},hash) VALUES({','.join('?' * 10)})",
                           entry + [digest])
         # The signed "head" lets us notice if the newest rows are deleted.
-        with open(DB_PATH + ".head", "w") as f:
+        # Swap the file in one move, so stopping the server cannot leave it half written.
+        with open(DB_PATH + ".head.tmp", "w") as f:
             f.write(_mac(f"{row_id}:{digest}"))
+        os.replace(DB_PATH + ".head.tmp", DB_PATH + ".head")
 
 
 def verify_chain():

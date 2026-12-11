@@ -97,6 +97,10 @@ all-staff a welcome."
 
 - Approvals and reset need a password. Viewing the dashboard and running tasks do not.
 - The password crosses plain HTTP, which is acceptable only on 127.0.0.1.
+- Nobody can decide their own leave or expense claim, so a demo needs a separate
+  account for each role. Account passwords need at least 8 characters.
+- One background worker runs jobs in turn, so a slow AI reply delays the next job.
+- If the server stops in the middle of a step, that step can run again on restart.
 - The server listens on 127.0.0.1 only. Do not expose it to a network.
 - The Shield uses pattern matching. A reworded attack can get past it; the
   permissions and approval step are the second line of defence.

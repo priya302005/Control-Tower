@@ -6,20 +6,36 @@ Run:   python server.py        then open http://127.0.0.1:8000
 """
 import json
 import os
-import sqlite3
 import threading
-from contextlib import closing
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from urllib.parse import parse_qs, urlparse
 
-import agents
-import core
-import data
-import llm
-import users
-import workflows_db
-
 HERE = os.path.dirname(os.path.abspath(__file__))
+
+
+def load_env():
+    """Reads KEY=value lines from a .env file beside this script. Real environment variables win."""
+    path = os.path.join(HERE, ".env")
+    if not os.path.exists(path):
+        return
+    # utf-8-sig: Windows editors often add an invisible mark at the start of the file.
+    with open(path, encoding="utf-8-sig") as f:
+        for line in f:
+            line = line.strip()
+            if line and not line.startswith("#") and "=" in line:
+                key, value = line.split("=", 1)
+                os.environ.setdefault(key.strip(), value.strip().strip("\"'"))
+
+
+load_env()  # must run before the imports below, which read these settings
+
+import agents         # noqa: E402
+import core           # noqa: E402
+import data           # noqa: E402
+import llm            # noqa: E402
+import users          # noqa: E402
+import workflows_db   # noqa: E402
+
 LOCK = threading.Lock()
 PORT = int(os.environ.get("PORT", "8000"))
 
@@ -69,7 +85,14 @@ def workflows(role="Admin"):
     return items
 
 
+class Server(ThreadingHTTPServer):
+    # On Windows, address reuse lets a second server share the port, and an old
+    # server can keep answering. Refuse to start instead.
+    allow_reuse_address = os.name != "nt"
+
+
 class Handler(BaseHTTPRequestHandler):
+    timeout = 30          # drop connections that stop sending
     def _send(self, code, payload, ctype="application/json", headers=None):
         if isinstance(payload, bytes):
             body = payload
@@ -112,22 +135,6 @@ class Handler(BaseHTTPRequestHandler):
             self._send(403, {"error": "Forbidden: your role does not have permission for this action."})
             return None
         return user
-
-    def _snapshot_users(self):
-        with closing(sqlite3.connect(users.db_path(), timeout=10)) as con:
-            con.row_factory = sqlite3.Row
-            return [dict(r) for r in con.execute("SELECT * FROM users ORDER BY id").fetchall()]
-
-    def _restore_users(self, rows):
-        users.setup()
-        with closing(sqlite3.connect(users.db_path(), timeout=10)) as con, con:
-            for r in rows:
-                con.execute(
-                    "INSERT OR IGNORE INTO users(id, username, display_name, role, department, "
-                    "employee_id, salt, password_hash, active, created_at) VALUES(?,?,?,?,?,?,?,?,?,?)",
-                    (r["id"], r["username"], r["display_name"], r["role"], r["department"],
-                     r["employee_id"], r["salt"], r["password_hash"], r["active"], r["created_at"]),
-                )
 
     def do_GET(self):
         if not self._local_host():
@@ -205,7 +212,8 @@ class Handler(BaseHTTPRequestHandler):
             if path == "/api/employee/expenses":
                 return self._send(200, workflows_db.list_expenses(username=user["username"]))
             if path == "/api/hr/employees":
-                return self._send(200, workflows_db.list_hr_employees())
+                staff = workflows_db.list_hr_employees()
+                return self._send(200, staff if user["role"] == "HR" else core.mask(staff))
             if path == "/api/hr/leave":
                 return self._send(200, workflows_db.list_leave_requests())
             if path == "/api/finance/expenses":
@@ -243,7 +251,10 @@ class Handler(BaseHTTPRequestHandler):
             if path == "/api/tools":
                 return self._send(200, list(core.TOOLS))
             if path == "/api/jobs":
-                return self._send(200, core.list_jobs(q.get("state", [None])[0]))
+                jobs = core.list_jobs(q.get("state", [None])[0])
+                # HR and Finance see only their own team's work.
+                own = {"HR": "onboard", "Finance": "expense"}.get(user["role"])
+                return self._send(200, [j for j in jobs if own is None or j["task"] == own])
             if path == "/api/log":
                 jid = q.get("job_id", [None])[0]
                 return self._send(200, core.get_log(int(jid) if jid else None))
@@ -266,20 +277,25 @@ class Handler(BaseHTTPRequestHandler):
             return self._send(403, {"error": "forbidden"})
         try:
             n = int(self.headers.get("Content-Length", 0))
+            if not 0 <= n <= 64_000:
+                return self._send(413, {"error": "Request is too large or malformed"})
             body = json.loads(self.rfile.read(n) or b"{}")
+            if not isinstance(body, dict):
+                raise ValueError("Send a JSON object")
             path = urlparse(self.path).path
 
             if path == "/api/auth/setup":
-                if users.user_count() > 0:
-                    return self._send(403, {"error": "Initial setup is already completed."})
-                created = users.create_user(
-                    body.get("username", ""),
-                    body.get("display_name", ""),
-                    "Admin",
-                    body.get("password", ""),
-                    department=body.get("department", "IT Operations"),
-                    employee_id=body.get("employee_id", ""),
-                )
+                with LOCK:        # two setups at once must not make two Admins
+                    if users.user_count() > 0:
+                        return self._send(403, {"error": "Initial setup is already completed."})
+                    created = users.create_user(
+                        body.get("username", ""),
+                        body.get("display_name", ""),
+                        "Admin",
+                        body.get("password", ""),
+                        department=body.get("department", "IT Operations"),
+                        employee_id=body.get("employee_id", ""),
+                    )
                 core.append_log(None, f"user:{created['username']} (Admin)", "auth.setup",
                                 {"username": created["username"]}, "ALLOW", "Initial Admin account created")
                 token, _ = users.authenticate(created["username"], body.get("password", ""))
@@ -411,19 +427,33 @@ class Handler(BaseHTTPRequestHandler):
                         core.append_log(None, f"user:{user['username']} (Finance)", "rbac.access",
                                         {"task": task}, "DENY", f"403 Forbidden: Finance cannot run workflow {task}")
                         return self._send(403, {"error": "Forbidden: Finance can only run the expense workflow."})
-                    return self._send(200, agents.start_job(task, body.get("params")))
+                    params = body.get("params") or {}
+                    if task == "expense" and user["employee_id"] and \
+                            str(params.get("employee_id", agents.WORKFLOWS[task]["params"]["employee_id"])) == user["employee_id"]:
+                        core.append_log(None, f"user:{user['username']} ({user['role']})", "rbac.access",
+                                        {"task": task}, "DENY", "Separation of duties: cannot pay yourself")
+                        return self._send(403, {"error": "You cannot start a payment to yourself."})
+                    core.append_log(None, f"user:{user['username']} ({user['role']})", "run",
+                                    {"task": task}, "ALLOW", "Workflow started from the dashboard")
+                    return self._send(200, agents.start_job(task, params))
+
+                if path in ("/api/ask", "/api/call"):
+                    core.append_log(None, f"user:{user['username']} ({user['role']})", path[5:],
+                                    {}, "ALLOW", "Requested from the dashboard")
 
                 if path == "/api/ask":
                     return self._send(200, agents.start_ai_job(body["agent_id"], body["request"]))
 
                 if path == "/api/approve":
                     return self._send(200, agents.approve_job(
-                        int(body["job_id"]), body.get("approver", ""), body.get("password", "")
+                        int(body["job_id"]), body.get("approver", ""), body.get("password", ""),
+                        user["username"]
                     ))
 
                 if path == "/api/reject":
                     return self._send(200, agents.reject_job(
-                        int(body["job_id"]), body.get("approver", ""), body.get("password", "")
+                        int(body["job_id"]), body.get("approver", ""), body.get("password", ""),
+                        user["username"]
                     ))
 
                 if path == "/api/call":
@@ -432,9 +462,7 @@ class Handler(BaseHTTPRequestHandler):
                     ))
 
                 if path == "/api/reset":
-                    saved_users = self._snapshot_users()
-                    agents.reset(body.get("approver", ""), body.get("password", ""))
-                    self._restore_users(saved_users)
+                    agents.reset(body.get("approver", ""), body.get("password", ""))  # keeps accounts
                     workflows_db.seed_demo_data()
                     return self._send(200, {"ok": True})
 
@@ -445,24 +473,14 @@ class Handler(BaseHTTPRequestHandler):
             return self._send(500, {"error": str(e)})
 
 
-def load_env():
-    """Reads KEY=value lines from a .env file beside this script. Real environment variables win."""
-    path = os.path.join(HERE, ".env")
-    if not os.path.exists(path):
-        return
-    with open(path, encoding="utf-8") as f:
-        for line in f:
-            line = line.strip()
-            if line and not line.startswith("#") and "=" in line:
-                key, value = line.split("=", 1)
-                os.environ.setdefault(key.strip(), value.strip().strip("\"'"))
-
-
 if __name__ == "__main__":
-    load_env()
     core.setup()
     users.setup()
     workflows_db.seed_demo_data()
     agents.start_worker()
+    try:
+        server = Server(("127.0.0.1", PORT), Handler)
+    except OSError:
+        raise SystemExit(f"Port {PORT} is already in use. Stop the other server first.")
     print(f"Control Tower dashboard: http://127.0.0.1:{PORT}   (Ctrl+C to stop)")
-    ThreadingHTTPServer(("127.0.0.1", PORT), Handler).serve_forever()
+    server.serve_forever()

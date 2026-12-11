@@ -37,7 +37,7 @@ WORKFLOWS = {
                  to="all-staff@example.com", body="Please welcome our new joiner to the team!"),
         ]},
     "expense": {
-        "title": "Pay an expense (pauses above INR 50,000)", "agent": "finance-agent",
+        "title": "Pay an expense (pauses above the approval limit)", "agent": "finance-agent",
         "params": {"employee_id": "E001", "amount": "75000"},
         "steps": lambda p: [
             step("finance-agent", "recall", "Read the team's approval rule", key="approval_rule"),
@@ -113,6 +113,7 @@ def run_one_step(job_id):
 
 # ---------------------------------------------------------------- AI agent
 MAX_TURNS = 6
+MAX_TOOL_CALLS = 20            # for the whole job, helpers included
 ARG_HELP = {"employee_id": "Employee ID such as E001", "amount": "Amount in INR, digits only",
             "doc_id": "One of: " + ", ".join(core.data.DOCUMENTS), "vendor": "Vendor name",
             "summary": "Short ticket summary", "to": "Internal address; everyone is all-staff@example.com",
@@ -194,6 +195,8 @@ def run_ai_step(job_id):
         ctx = job["context"]
         agent, _ = core.get_agent(ctx["agent"])
         if ctx["queue"]:
+            if ctx["step"] >= MAX_TOOL_CALLS:
+                return _fail(job, "Stopped: the AI asked for too many tool calls")
             return _run_tool_call(job, agent)
         if ctx["turns"] >= MAX_TURNS:
             return _fail(job, "Stopped: the AI used too many turns")
@@ -304,8 +307,22 @@ def run_pending():
             job["state"] = "running"
             core.save_job(job)
         advance = run_ai_step if job["task"] == "ai" else run_one_step
-        while advance(job["id"]):
-            time.sleep(STEP_DELAY)
+        try:
+            while advance(job["id"]):
+                time.sleep(STEP_DELAY)
+        except Exception as e:
+            _crashed(job["id"], e)
+
+
+def _crashed(job_id, error):
+    """An unexpected error must not leave a job showing 'running' for ever."""
+    with core.LOCK:
+        job = core.get_job(job_id)
+        if job and job["state"] == "running":
+            reason = f"Unexpected error: {type(error).__name__}"
+            core.append_log(job_id, job["context"].get("agent", "runner"), "job.error", {}, "ERROR",
+                            f"{reason}: {error}"[:300])
+            _fail(job, reason)
 
 
 def recover():
@@ -332,8 +349,9 @@ def start_worker():
     threading.Thread(target=loop, daemon=True).start()
 
 
-def _decide(job_id, approver, password, approve):
+def _decide(job_id, approver, password, approve, by):
     approver = str(approver).strip()
+    who = f"{approver} (signed in as {by})" if by else approver
     refused = auth.check(approver, password)       # slow on purpose, so outside the lock
     with core.LOCK:
         job = core.get_job(job_id)
@@ -345,10 +363,10 @@ def _decide(job_id, approver, password, approve):
             core.append_log(job_id, approver, pending["tool"], pending["args"], "DENY", refused)
             raise ValueError(refused)
         core.append_log(job_id, approver, pending["tool"], pending["args"],
-                        "APPROVED" if approve else "REJECTED", "Human decision")
+                        "APPROVED" if approve else "REJECTED", "Human decision by " + who)
         if approve:
             job["state"] = "queued"
-            ctx["approval"] = {"step": pending["step"], "by": approver}
+            ctx["approval"] = {"step": pending["step"], "by": who}
         else:
             job["state"] = "rejected"
         ctx["pending"] = None
@@ -357,12 +375,12 @@ def _decide(job_id, approver, password, approve):
     return core.public_job(job)
 
 
-def approve_job(job_id, approver, password):
-    return _decide(job_id, approver, password, True)
+def approve_job(job_id, approver, password, by=""):
+    return _decide(job_id, approver, password, True, by)
 
 
-def reject_job(job_id, approver, password):
-    return _decide(job_id, approver, password, False)
+def reject_job(job_id, approver, password, by=""):
+    return _decide(job_id, approver, password, False, by)
 
 
 def reset(approver, password):

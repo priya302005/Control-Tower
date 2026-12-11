@@ -761,7 +761,7 @@
           <div class="form-row">
             <div><label for="newDept">Department</label><input id="newDept" value="Engineering"></div>
             <div><label for="newEmpId">Employee ID (optional)</label><input id="newEmpId" placeholder="e.g. E001"></div>
-            <div><label for="newPass">Password (5+ chars)</label><input id="newPass" type="password" required minlength="5"></div>
+            <div><label for="newPass">Password (8+ chars)</label><input id="newPass" type="password" required minlength="8"></div>
           </div>
           <button class="btn" type="submit" style="margin-top:14px">Create User Account</button>
         </form>
@@ -784,8 +784,6 @@
             <input id="setBudget" type="number" min="1000" required>
             <label for="setLeave">Annual Leave Allowance (Days)</label>
             <input id="setLeave" type="number" min="1" required>
-            <label for="setShield">Shield Strict Mode</label>
-            <select id="setShield"><option value="true">true</option><option value="false">false</option></select>
             <button class="btn" type="submit" style="margin-top:14px">Save Settings</button>
           </form>
         </div>
@@ -1423,8 +1421,9 @@ async function follow(job, box) {
   while (job && following[box] === job.id) {
     $(box).innerHTML = showJob(job);
     refreshIntegrity();
-    if (job.state !== "queued" && job.state !== "running") return;
-    await new Promise((r) => setTimeout(r, 500));
+    if (!["queued", "running", "waiting_approval"].includes(job.state)) return;
+    // Keep watching a paused job too, so the result appears after the CFO decides.
+    await new Promise((r) => setTimeout(r, job.state === "waiting_approval" ? 3000 : 500));
     const jobs = await api("/api/jobs");
     job = Array.isArray(jobs) ? jobs.find((j) => j.id === following[box]) : null;
   }
@@ -1526,7 +1525,6 @@ async function loadAdminSettings() {
   $("#setLimit").value = s.approval_limit || "50000";
   $("#setBudget").value = s.monthly_budget || "500000";
   $("#setLeave").value = s.annual_leave_allowance || "24";
-  $("#setShield").value = s.shield_strict_mode || "true";
 }
 
 $("#settingsForm").onsubmit = async (e) => {
@@ -1535,7 +1533,6 @@ $("#settingsForm").onsubmit = async (e) => {
     approval_limit: $("#setLimit").value,
     monthly_budget: $("#setBudget").value,
     annual_leave_allowance: $("#setLeave").value,
-    shield_strict_mode: $("#setShield").value,
   });
   if (r.error) return showToast(r.error, "bad");
   showToast("System settings updated and recorded in Black Box.");
