@@ -276,6 +276,28 @@ def list_finance_payroll():
 
 
 # ---------------------------------------------------------------- leave requests
+def _leave_totals(username, exclude_id=None):
+    """(allowance, approved_days, waiting_days). Every leave type counts toward the same allowance."""
+    allowance = int(float(get_settings().get("annual_leave_allowance", "24")))
+    sql = ("SELECT status, COALESCE(SUM(days), 0) FROM leave_requests "
+           "WHERE LOWER(employee_username)=LOWER(?) AND status IN ('approved','pending_hr')")
+    params = [username]
+    if exclude_id is not None:
+        sql += " AND id != ?"
+        params.append(int(exclude_id))
+    with closing(_connect()) as con:
+        rows = dict(con.execute(sql + " GROUP BY status", params).fetchall())
+    return allowance, int(rows.get("approved", 0)), int(rows.get("pending_hr", 0))
+
+
+def _refuse_own(user, row, tool):
+    """Segregation of duties: nobody decides their own request."""
+    if str(row["employee_username"]).lower() == str(user["username"]).lower():
+        core.append_log(None, _actor(user), tool, {"request_id": row["id"]}, "DENY",
+                        "Segregation of duties: nobody can decide their own request")
+        raise ValueError("You cannot approve, settle or reject your own request. Another person must decide it.")
+
+
 def _calc_days(start_date, end_date):
     try:
         s = datetime.strptime(str(start_date).strip(), "%Y-%m-%d").date()
@@ -306,6 +328,14 @@ def submit_leave(user, leave_type, start_date, end_date, reason):
     now = core.now()
     safe_reason = core.mask(reason)
     with core.LOCK:
+        allowance, approved, waiting = _leave_totals(user["username"])
+        remaining = allowance - approved - waiting
+        if days > remaining:
+            core.append_log(None, _actor(user), "leave.submit", {"type": leave_type, "days": days},
+                            "BLOCKED", f"Leave allowance: asked {days} day(s), only {max(0, remaining)} left")
+            raise ValueError(
+                f"Not enough leave: you asked for {days} day(s) but only {max(0, remaining)} remain "
+                f"(allowance {allowance}, approved {approved}, waiting {waiting}).")
         with closing(_connect()) as con, con:
             cur = con.execute(
                 "INSERT INTO leave_requests(employee_username, employee_name, employee_id, department, "
@@ -352,6 +382,15 @@ def decide_leave(user, leave_id, decision, note=""):
                 raise ValueError("Leave request not found.")
             if row["status"] != "pending_hr":
                 raise ValueError("This leave request has already been processed.")
+            _refuse_own(user, row, "leave.decide")
+            if decision == "approved":
+                allowance, approved, _ = _leave_totals(row["employee_username"], exclude_id=row["id"])
+                if approved + int(row["days"]) > allowance:
+                    core.append_log(None, _actor(user), "leave.decide", {"leave_id": int(leave_id)}, "BLOCKED",
+                                    "Leave allowance would be exceeded; request must be rejected")
+                    raise ValueError(
+                        f"Cannot approve: {row['days']} day(s) would take the employee past the "
+                        f"{allowance}-day allowance ({approved} already approved). Reject it instead.")
             con.execute(
                 "UPDATE leave_requests SET status=?, reviewed_by=?, review_note=?, updated_at=? WHERE id=?",
                 (decision, user["username"], note, now, int(leave_id)),
@@ -396,6 +435,16 @@ def submit_expense(user, category, merchant, amount, bill_ref, description):
     safe_desc = core.mask(description)
     with core.LOCK:
         with closing(_connect()) as con, con:
+            dup = con.execute(
+                "SELECT id, status FROM expense_claims WHERE LOWER(TRIM(merchant))=LOWER(?) "
+                "AND LOWER(TRIM(bill_ref))=LOWER(?) AND status != 'rejected' LIMIT 1",
+                (merchant, bill_ref)).fetchone()
+            if dup:
+                core.append_log(None, _actor(user), "expense.submit", {"merchant": merchant, "bill_ref": bill_ref},
+                                "BLOCKED", f"Duplicate bill: already claimed in claim #{dup['id']}")
+                raise ValueError(
+                    f"This bill was already claimed (claim #{dup['id']}, status {dup['status']}). "
+                    "A bill can be claimed again only if the earlier claim was rejected.")
             cur = con.execute(
                 "INSERT INTO expense_claims(employee_username, employee_name, employee_id, department, "
                 "category, merchant, amount, bill_ref, description, status, created_at, updated_at) "
@@ -449,6 +498,7 @@ def finance_process_expense(user, claim_id, action, note=""):
                 raise ValueError("Expense claim not found.")
             if row["status"] != "submitted":
                 raise ValueError("Only submitted claims can be processed by Finance.")
+            _refuse_own(user, row, "expense.finance")
             if action == "process" and float(row["amount"]) > limit:
                 raise ValueError(
                     f"Amount exceeds Finance limit (INR {int(limit):,}). Escalate to CFO for approval."
@@ -491,6 +541,7 @@ def cfo_decide_expense(user, claim_id, decision, note=""):
                 raise ValueError("Expense claim not found.")
             if row["status"] != "pending_cfo":
                 raise ValueError("This claim is not awaiting CFO approval.")
+            _refuse_own(user, row, "expense.cfo")
             con.execute(
                 "UPDATE expense_claims SET status=?, cfo_by=?, cfo_note=?, updated_at=? WHERE id=?",
                 (decision, user["username"], note, now, int(claim_id)),
@@ -504,6 +555,62 @@ def cfo_decide_expense(user, claim_id, decision, note=""):
             reasoning=note or f"Reviewed by {user['username']}",
         )
     return updated
+
+
+# ---------------------------------------------------------------- agent checks of submitted forms
+AGENT_NOTE = "[Agent check: "
+
+
+def leave_review(leave_id):
+    """Facts and advice the HR agent gives about a leave request. People still decide."""
+    setup()
+    with closing(_connect()) as con:
+        row = con.execute("SELECT * FROM leave_requests WHERE id=?", (int(leave_id),)).fetchone()
+        if not row:
+            raise ValueError("No such leave request")
+        overlap = con.execute(
+            "SELECT COUNT(*) FROM leave_requests WHERE LOWER(employee_username)=LOWER(?) AND status='approved' "
+            "AND id != ? AND start_date <= ? AND end_date >= ?",
+            (row["employee_username"], row["id"], row["end_date"], row["start_date"])).fetchone()[0]
+    allowance, approved, waiting = _leave_totals(row["employee_username"], exclude_id=row["id"])
+    left = allowance - approved - waiting - int(row["days"])
+    advice = (f"{row['days']} day(s) of {row['leave_type']} leave; {max(0, left)} of {allowance} days would remain. "
+              + ("It overlaps leave that is already approved. " if overlap else "No overlap with approved leave. ")
+              + ("Within the allowance." if left >= 0 else "Over the allowance: should be rejected."))
+    return {"leave_id": row["id"], "days": row["days"], "remaining_after": left, "overlap": bool(overlap),
+            "advice": advice}
+
+
+def expense_review(claim_id):
+    """Facts and advice the Finance agent gives about an expense claim. People still decide."""
+    setup()
+    with closing(_connect()) as con:
+        row = con.execute("SELECT * FROM expense_claims WHERE id=?", (int(claim_id),)).fetchone()
+        if not row:
+            raise ValueError("No such expense claim")
+        same = con.execute(
+            "SELECT COUNT(*) FROM expense_claims WHERE LOWER(TRIM(merchant))=LOWER(?) AND LOWER(TRIM(bill_ref))=LOWER(?) "
+            "AND status != 'rejected' AND id != ?", (row["merchant"], row["bill_ref"], row["id"])).fetchone()[0]
+    limit = get_approval_limit()
+    amount = float(row["amount"])
+    advice = (f"INR {amount:,.0f} for {row['category']}. "
+              + (f"Over the Finance limit of INR {int(limit):,}: needs the CFO. " if amount > limit
+                 else f"Within the Finance limit of INR {int(limit):,}. ")
+              + ("Bill reference seen before: check for a duplicate." if same
+                 else f"Bill {row['bill_ref']} not seen before."))
+    return {"claim_id": row["id"], "amount": amount, "needs_cfo": amount > limit, "duplicate": bool(same),
+            "advice": advice}
+
+
+def attach_agent_note(kind, request_id, advice):
+    """Append the agent's advice to the request text (once). It never changes the status."""
+    table, column = {"leave": ("leave_requests", "reason"), "expense": ("expense_claims", "description")}[kind]
+    note = AGENT_NOTE + core.mask(str(advice))[:300] + "]"
+    with core.LOCK:
+        with closing(_connect()) as con, con:
+            row = con.execute(f"SELECT {column} FROM {table} WHERE id=?", (int(request_id),)).fetchone()
+            if row and AGENT_NOTE not in row[0]:
+                con.execute(f"UPDATE {table} SET {column}=? WHERE id=?", (row[0] + " " + note, int(request_id)))
 
 
 # ---------------------------------------------------------------- CFO reports & Audit views

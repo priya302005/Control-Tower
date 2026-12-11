@@ -6,11 +6,11 @@ data.py - demo data. Every person, number and address here is FICTITIOUS.
 AGENTS = [
     {"id": "hr-agent", "name": "HR Assistant", "team": "hr", "owner": "People Team", "version": "1.3.0", "can_ask": ["it-agent", "comms-agent"],
      "description": "Looks up real employee records, leave requests, and keeps HR notes.",
-     "allowed_tools": ["get_employee", "list_employees", "list_leave_requests", "read_document", "remember", "recall", "ask_agent"],
+     "allowed_tools": ["get_employee", "list_employees", "list_leave_requests", "review_leave", "read_document", "remember", "recall", "ask_agent"],
      "scopes": ["employee:read", "leave:read", "docs:read", "memory:rw", "pii:read", "agents:ask"]},
     {"id": "finance-agent", "name": "Finance Assistant", "team": "finance", "owner": "Finance Team", "version": "2.1.0", "can_ask": ["comms-agent"],
      "description": "Payroll lookups, expense claims, payments and vendor checks.",
-     "allowed_tools": ["get_payroll", "list_expense_claims", "pay_expense", "get_vendor_quote", "read_document", "remember", "recall", "ask_agent"],
+     "allowed_tools": ["get_payroll", "list_expense_claims", "review_expense", "pay_expense", "get_vendor_quote", "read_document", "remember", "recall", "ask_agent"],
      "scopes": ["payroll:read", "expenses:read", "payments:write", "vendor:read", "docs:read", "memory:rw", "agents:ask"]},
     {"id": "it-agent", "name": "IT Helpdesk", "team": "it", "owner": "IT Operations", "version": "1.0.3",
      "description": "Opens IT tickets such as laptop and account setup.",

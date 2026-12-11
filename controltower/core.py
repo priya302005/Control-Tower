@@ -322,6 +322,16 @@ def _list_expense_claims(a, agent):
     return {"expense_claims": rows}
 
 
+def _review_leave(a, agent):
+    import workflows_db            # imported here because workflows_db imports core
+    return workflows_db.leave_review(a["leave_id"])
+
+
+def _review_expense(a, agent):
+    import workflows_db
+    return workflows_db.expense_review(a["claim_id"])
+
+
 def _read_document(a, agent):
     if a["doc_id"] not in data.DOCUMENTS:
         raise ValueError("No such document")
@@ -348,6 +358,8 @@ TOOLS = {
     "get_payroll": {"scope": "payroll:read", "args": ["employee_id"],
                     "run": lambda a, g: _get_payroll(a["employee_id"])},
     "list_expense_claims": {"scope": "expenses:read", "args": [], "run": _list_expense_claims},
+    "review_leave": {"scope": "leave:read", "args": ["leave_id"], "run": _review_leave},
+    "review_expense": {"scope": "expenses:read", "args": ["claim_id"], "run": _review_expense},
     "pay_expense": {"scope": "payments:write", "args": ["employee_id", "amount"], "run": _pay_expense},
     "get_vendor_quote": {"scope": "vendor:read", "args": ["vendor"],
                          "run": lambda a, g: {"vendor": a["vendor"], "quote_inr": 18000}},

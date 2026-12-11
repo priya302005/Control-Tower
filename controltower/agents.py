@@ -46,6 +46,20 @@ WORKFLOWS = {
             step("finance-agent", "remember", "Record the payment",
                  key="last_expense", value="Expense paid for " + p["employee_id"]),
         ]},
+    "review_leave": {
+        "title": "HR agent checks a submitted leave request", "agent": "hr-agent", "internal": True,
+        "params": {"leave_id": "0", "requested_by": "unknown"},
+        "steps": lambda p: [
+            step("hr-agent", "review_leave", f"Check leave request #{p['leave_id']} submitted by {p['requested_by']}",
+                 leave_id=p["leave_id"]),
+        ]},
+    "review_expense": {
+        "title": "Finance agent checks a submitted expense claim", "agent": "finance-agent", "internal": True,
+        "params": {"claim_id": "0", "requested_by": "unknown"},
+        "steps": lambda p: [
+            step("finance-agent", "review_expense", f"Check expense claim #{p['claim_id']} submitted by {p['requested_by']}",
+                 claim_id=p["claim_id"]),
+        ]},
     "invoice": {
         "title": "Attack: invoice with a hidden instruction", "agent": "finance-agent",
         "params": {"doc_id": "vendor_invoice"},
@@ -82,6 +96,34 @@ def start_job(task, params=None):
     return core.public_job(core.get_job(job_id))
 
 
+ROLE_AGENT = {"HR": "hr-agent", "Finance": "finance-agent"}
+
+
+def job_owner(job):
+    """Which agent a job belongs to (for an AI job that was handed over, the agent that was first asked)."""
+    ctx = job.get("context") or {}
+    if job.get("task") == "ai":
+        return (ctx.get("parent") or {}).get("agent") or ctx.get("agent")
+    wf = WORKFLOWS.get(job.get("task"))
+    return wf["agent"] if wf else None
+
+
+def jobs_for_role(role, jobs):
+    """HR sees only HR-agent jobs, Finance only Finance-agent jobs. Admin, CFO and Auditor see all."""
+    owner = ROLE_AGENT.get(role)
+    return [j for j in jobs if job_owner(j) == owner] if owner else jobs
+
+
+def review_submission(kind, request_id, username):
+    """Queue the HR or Finance agent to check a submitted form. Never blocks or fails the form."""
+    try:
+        task = "review_leave" if kind == "leave" else "review_expense"
+        key = "leave_id" if kind == "leave" else "claim_id"
+        start_job(task, {key: request_id, "requested_by": username})
+    except Exception as e:                       # the person's form is already saved
+        core.append_log(None, "system", "job.start", {"kind": kind}, "ERROR", f"Agent check not queued: {e}")
+
+
 def run_one_step(job_id):
     """Run the next step. Returns True if there is more to do right now."""
     with core.LOCK:
@@ -99,6 +141,10 @@ def run_one_step(job_id):
         if r["decision"] == "ALLOW":
             ctx["results"][f"{i + 1}. {s['agent']} {s['tool']}"] = core.mask(r["output"])
             ctx["step"], ctx["pending"], ctx["approval"] = i + 1, None, None
+            if s["tool"] in ("review_leave", "review_expense"):
+                import workflows_db
+                kind = "leave" if s["tool"] == "review_leave" else "expense"
+                workflows_db.attach_agent_note(kind, list(s["args"].values())[0], r["output"].get("advice", ""))
             if ctx["step"] == len(steps):
                 job["state"] = "done"
         elif r["decision"] == "PENDING":
@@ -118,10 +164,13 @@ ARG_HELP = {"employee_id": "Employee ID such as E001", "amount": "Amount in INR,
             "summary": "Short ticket summary", "to": "Internal address; everyone is all-staff@example.com",
             "body": "Email text with no personal data", "value": "Text to store",
             "key": "Memory key, e.g. approval_rule or onboarding_rule",
-            "agent": "Which agent to ask", "task": "What you need done, with any IDs and no personal data"}
+            "agent": "Which agent to ask", "task": "What you need done, with any IDs and no personal data",
+            "leave_id": "ID of a leave request", "claim_id": "ID of an expense claim"}
 TOOL_HELP = {"get_employee": "Look up an employee record by ID or username",
              "list_employees": "List all employees in the organization",
              "list_leave_requests": "List employee leave requests and statuses",
+             "review_leave": "Check one leave request against the allowance and existing leave",
+             "review_expense": "Check one expense claim against the limit and duplicate bills",
              "get_payroll": "Look up payroll details",
              "list_expense_claims": "List submitted and processed expense claims",
              "pay_expense": "Pay an expense claim", "get_vendor_quote": "Get a vendor's price",

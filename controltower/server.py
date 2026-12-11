@@ -61,7 +61,7 @@ ROLE_INFO = {
 def workflows(role="Admin"):
     items = [
         {"id": k, "title": v["title"], "agent": v["agent"], "params": v["params"]}
-        for k, v in agents.WORKFLOWS.items()
+        for k, v in agents.WORKFLOWS.items() if not v.get("internal")
     ]
     if role == "HR":
         return [w for w in items if w["id"] == "onboard"]
@@ -239,7 +239,7 @@ class Handler(BaseHTTPRequestHandler):
             if path == "/api/tools":
                 return self._send(200, list(core.TOOLS))
             if path == "/api/jobs":
-                return self._send(200, core.list_jobs(q.get("state", [None])[0]))
+                return self._send(200, agents.jobs_for_role(user["role"], core.list_jobs(q.get("state", [None])[0])))
             if path == "/api/log":
                 jid = q.get("job_id", [None])[0]
                 return self._send(200, core.get_log(int(jid) if jid else None))
@@ -373,16 +373,20 @@ class Handler(BaseHTTPRequestHandler):
                     return self._send(200, workflows_db.update_settings(body, user))
 
                 if path == "/api/employee/leave":
-                    return self._send(200, workflows_db.submit_leave(
+                    row = workflows_db.submit_leave(
                         user, body.get("leave_type"), body.get("start_date"),
                         body.get("end_date"), body.get("reason")
-                    ))
+                    )
+                    agents.review_submission("leave", row["id"], user["username"])
+                    return self._send(200, row)
 
                 if path == "/api/employee/expenses":
-                    return self._send(200, workflows_db.submit_expense(
+                    row = workflows_db.submit_expense(
                         user, body.get("category"), body.get("merchant"),
                         body.get("amount"), body.get("bill_ref"), body.get("description")
-                    ))
+                    )
+                    agents.review_submission("expense", row["id"], user["username"])
+                    return self._send(200, row)
 
                 if path == "/api/hr/leave/decide":
                     return self._send(200, workflows_db.decide_leave(
@@ -401,6 +405,8 @@ class Handler(BaseHTTPRequestHandler):
 
                 if path == "/api/run":
                     task = body["task"]
+                    if agents.WORKFLOWS.get(task, {}).get("internal"):
+                        return self._send(403, {"error": "That check is started by the system when a form is submitted."})
                     if user["role"] == "HR" and task != "onboard":
                         core.append_log(None, f"user:{user['username']} (HR)", "rbac.access",
                                         {"task": task}, "DENY", f"403 Forbidden: HR cannot run workflow {task}")
@@ -466,6 +472,8 @@ class ControlTowerServer(ThreadingHTTPServer):
 
 
 if __name__ == "__main__":
+    import llm
+    llm.load_env()
     load_env()
     httpd = ControlTowerServer(("127.0.0.1", PORT), Handler)
     core.setup()
