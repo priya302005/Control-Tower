@@ -107,6 +107,9 @@ all-staff a welcome."
 - Someone who controls the whole folder, including the log key, could rewrite history.
 - Badges live in one process; a real deployment would issue short-lived tokens.
 - Emails, payments and tickets are simulated.
+- One background worker runs jobs in turn, so a slow AI reply delays the next job.
+- If the server stops in the middle of a step, that step can run again on restart.
+- Employee, HR and Finance sign-ins have no screens yet.
 - The AI can choose the wrong tool or give a wrong answer. Only the permissions,
   Shield and approval step are enforced by code.
 - Masking is pattern based, so names and unusual formats still reach the model.

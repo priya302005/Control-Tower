@@ -274,8 +274,9 @@ async function follow(job, box = "#runOut") {
   while (job && following[box] === job.id) {
     $(box).innerHTML = showJob(job);
     integrity();
-    if (job.state !== "queued" && job.state !== "running") return;
-    await new Promise((done) => setTimeout(done, 500));
+    if (!["queued", "running", "waiting_approval"].includes(job.state)) return;
+    // Keep watching a paused job too, so the result appears after the CFO decides.
+    await new Promise((done) => setTimeout(done, job.state === "waiting_approval" ? 3000 : 500));
     job = (await api("/api/jobs")).find((j) => j.id === following[box]);
   }
 }

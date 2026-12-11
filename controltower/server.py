@@ -10,12 +10,30 @@ import threading
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from urllib.parse import parse_qs, urlparse
 
-import agents
-import core
-import llm
-import users
-
 HERE = os.path.dirname(os.path.abspath(__file__))
+
+
+def load_env():
+    """Reads KEY=value lines from a .env file beside this script. Real environment variables win."""
+    path = os.path.join(HERE, ".env")
+    if not os.path.exists(path):
+        return
+    # utf-8-sig: Windows editors often add an invisible mark at the start of the file.
+    with open(path, encoding="utf-8-sig") as f:
+        for line in f:
+            line = line.strip()
+            if line and not line.startswith("#") and "=" in line:
+                key, value = line.split("=", 1)
+                os.environ.setdefault(key.strip(), value.strip().strip("\"'"))
+
+
+load_env()  # must run before the imports below, which read these settings
+
+import agents  # noqa: E402
+import core    # noqa: E402
+import llm     # noqa: E402
+import users   # noqa: E402
+
 LOCK = threading.Lock()  # one write at a time keeps SQLite simple and safe
 PORT = int(os.environ.get("PORT", "8000"))
 
@@ -25,7 +43,14 @@ def workflows():
             for k, v in agents.WORKFLOWS.items()]
 
 
+class Server(ThreadingHTTPServer):
+    # On Windows, address reuse lets a second server share the port, and an old
+    # server can keep answering. Refuse to start instead.
+    allow_reuse_address = os.name != "nt"
+
+
 class Handler(BaseHTTPRequestHandler):
+    timeout = 30          # drop connections that stop sending
     def _send(self, code, payload, ctype="application/json", headers=None):
         if isinstance(payload, bytes):
             body = payload
@@ -127,10 +152,16 @@ class Handler(BaseHTTPRequestHandler):
             n = int(self.headers.get("Content-Length", 0))
             # Always read the whole request first: refusing with unread data can drop
             # the connection before the browser sees the error message.
+            if not 0 <= n <= 64_000:
+                return self._send(413, {"error": "Request is too large or malformed"})
             body = json.loads(self.rfile.read(n) or b"{}")
+            if not isinstance(body, dict):
+                raise ValueError("Send a JSON object")
             path = urlparse(self.path).path
             if path == "/api/login":
                 token, error = users.authenticate(body.get("username", ""), body.get("password", ""))
+                name = "user:" + str(body.get("username", ""))[:80]
+                core.append_log(None, name, "sign-in", {}, "DENY" if error else "ALLOW", error or "Signed in")
                 if error:
                     return self._send(401, {"error": error})
                 return self._send(200, {"ok": True}, headers={
@@ -151,22 +182,28 @@ class Handler(BaseHTTPRequestHandler):
                 "/api/reject": ("CFO",),
                 "/api/reset": ("Admin",),
             }
-            if path in roles and not self._require_roles(roles[path]):
-                return
+            user = None
+            if path in roles:
+                user = self._require_roles(roles[path])
+                if not user:
+                    return
             if path.startswith("/api/") and path not in ("/api/login", "/api/logout") and path not in roles:
                 if not self._require_roles():
                     return
+            by = user["username"] if user else ""
             with LOCK:
+                if path in ("/api/run", "/api/ask", "/api/call"):
+                    core.append_log(None, "user:" + by, path[5:], {}, "ALLOW", "Requested from the dashboard")
                 if path == "/api/run":
                     return self._send(200, agents.start_job(body["task"], body.get("params")))
                 if path == "/api/ask":
                     return self._send(200, agents.start_ai_job(body["agent_id"], body["request"]))
                 if path == "/api/approve":
                     return self._send(200, agents.approve_job(int(body["job_id"]), body.get("approver", ""),
-                                                             body.get("password", "")))
+                                                             body.get("password", ""), by))
                 if path == "/api/reject":
                     return self._send(200, agents.reject_job(int(body["job_id"]), body.get("approver", ""),
-                                                             body.get("password", "")))
+                                                             body.get("password", ""), by))
                 if path == "/api/call":
                     return self._send(200, agents.direct_call(body["agent_id"], body["tool"], body.get("args", {})))
                 if path == "/api/reset":
@@ -179,25 +216,15 @@ class Handler(BaseHTTPRequestHandler):
             return self._send(500, {"error": str(e)})
 
 
-def load_env():
-    """Reads KEY=value lines from a .env file beside this script. Real environment variables win."""
-    path = os.path.join(HERE, ".env")
-    if not os.path.exists(path):
-        return
-    with open(path, encoding="utf-8") as f:
-        for line in f:
-            line = line.strip()
-            if line and not line.startswith("#") and "=" in line:
-                key, value = line.split("=", 1)
-                os.environ.setdefault(key.strip(), value.strip().strip("\"'"))
-
-
 if __name__ == "__main__":
-    load_env()
     core.setup()
     users.setup()
     if not users.count():
         print("No accounts yet. Stop the server and run:  python create_user.py")
     agents.start_worker()
+    try:
+        server = Server(("127.0.0.1", PORT), Handler)
+    except OSError:
+        raise SystemExit(f"Port {PORT} is already in use. Stop the other server first.")
     print(f"Control Tower dashboard: http://127.0.0.1:{PORT}   (Ctrl+C to stop)")
-    ThreadingHTTPServer(("127.0.0.1", PORT), Handler).serve_forever()
+    server.serve_forever()
