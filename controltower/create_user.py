@@ -8,7 +8,7 @@ print("Roles: " + ", ".join(users.ROLES))
 role = input("Role: ").strip()
 department = input("Department [General]: ").strip() or "General"
 employee_id = input("Employee ID (optional, e.g. E001): ").strip()
-password = getpass.getpass("Password (5+ characters): ")
+password = getpass.getpass("Password (8+ characters): ")
 confirm = getpass.getpass("Confirm password: ")
 if password != confirm:
     raise SystemExit("Passwords do not match.")

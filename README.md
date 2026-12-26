@@ -127,8 +127,8 @@ a welcome."
 From the `controltower` folder:
 
 ```powershell
-python tests.py          # core: 34 tests
-python rbac_tests.py     # sign-in and roles: 5 tests
+python tests.py          # core: 40 tests
+python rbac_tests.py     # sign-in and roles: 11 tests
 python form_tests.py     # leave and expense rules: 10 tests
 python evidence.py       # 12 demo scenarios, writes ../EVIDENCE.md
 ```
@@ -140,10 +140,6 @@ Results are recorded in [EVIDENCE.md](EVIDENCE.md).
 This is a prototype.
 
 - The Shield and masking match patterns, so reworded text or unusual formats can get past.
-- Known faults: an instruction split by markup tags is not detected; a phone number sent
-  as a number is not masked in the log; one AI reply is not limited in how many tools it
-  can call, and a malformed reply can leave a job stuck; a payment for an unknown
-  employee reaches approval instead of being refused.
 - It listens only on `127.0.0.1` and uses plain HTTP. Do not expose it to a network.
 - Memory values are encrypted, but memory names and job history are not. The keys are
   stored beside the database.

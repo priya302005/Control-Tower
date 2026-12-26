@@ -1,4 +1,5 @@
 """RBAC workflows, system settings, financial reporting, and audit views for Control Tower."""
+import math
 import os
 import sqlite3
 from contextlib import closing
@@ -15,7 +16,6 @@ DEFAULT_SETTINGS = {
     "approval_limit": "50000",
     "monthly_budget": "500000",
     "annual_leave_allowance": "24",
-    "shield_strict_mode": "true",
 }
 DEPARTMENT_BUDGETS = {
     "Engineering": 200000,
@@ -107,10 +107,8 @@ def get_settings():
 
 
 def get_approval_limit():
-    try:
-        return max(1000.0, float(get_settings().get("approval_limit", core.APPROVAL_LIMIT)))
-    except (TypeError, ValueError):
-        return float(core.APPROVAL_LIMIT)
+    setup()
+    return float(core._approval_limit())
 
 
 def update_settings(updates, user):
@@ -121,15 +119,17 @@ def update_settings(updates, user):
         if k not in allowed_keys:
             raise ValueError(f"Unknown setting: {k}")
         val = str(v).strip()
-        if k in ("approval_limit", "monthly_budget", "annual_leave_allowance"):
+        try:
             num = float(val)
-            if num <= 0:
-                raise ValueError(f"{k} must be positive")
-            clean[k] = str(int(num)) if num.is_integer() else str(num)
-        elif k == "shield_strict_mode":
-            if val.lower() not in ("true", "false"):
-                raise ValueError("shield_strict_mode must be true or false")
-            clean[k] = val.lower()
+        except ValueError:
+            raise ValueError(f"{k} must be a number") from None
+        if not math.isfinite(num) or num <= 0:
+            raise ValueError(f"{k} must be a positive number")
+        if k == "approval_limit" and num < 1000:
+            raise ValueError("approval_limit must be at least 1000")
+        if k == "annual_leave_allowance" and not num.is_integer():
+            raise ValueError("annual_leave_allowance must be a whole number of days")
+        clean[k] = str(int(num)) if num.is_integer() else str(num)
     if not clean:
         raise ValueError("No valid settings provided.")
     now = core.now()
@@ -162,7 +162,7 @@ def get_employee_profile(user):
     with closing(_connect()) as con:
         used_days = con.execute(
             "SELECT COALESCE(SUM(days), 0) FROM leave_requests "
-            "WHERE LOWER(employee_username)=LOWER(?) AND status='approved'",
+            "WHERE LOWER(employee_username)=LOWER(?) AND status='approved' AND leave_type!='WFH'",
             (user["username"],),
         ).fetchone()[0]
         pending_leaves = con.execute(
@@ -194,7 +194,7 @@ def list_hr_employees():
     with closing(_connect()) as con:
         rows = con.execute(
             "SELECT LOWER(employee_username) AS uname, "
-            "SUM(CASE WHEN status='approved' THEN days ELSE 0 END) AS used "
+            "SUM(CASE WHEN status='approved' AND leave_type!='WFH' THEN days ELSE 0 END) AS used "
             "FROM leave_requests GROUP BY LOWER(employee_username)"
         ).fetchall()
         used_by_user = {r["uname"]: int(r["used"] or 0) for r in rows if r["uname"]}
@@ -337,6 +337,10 @@ def submit_leave(user, leave_type, start_date, end_date, reason):
                 f"Not enough leave: you asked for {days} day(s) but only {max(0, remaining)} remain "
                 f"(allowance {allowance}, approved {approved}, waiting {waiting}).")
         with closing(_connect()) as con, con:
+            mine = "FROM leave_requests WHERE employee_username=? AND status!='rejected' "
+            if con.execute("SELECT 1 " + mine + "AND start_date<=? AND end_date>=?",
+                           (user["username"], end_str, start_str)).fetchone():
+                raise ValueError("You already have a request covering these dates.")
             cur = con.execute(
                 "INSERT INTO leave_requests(employee_username, employee_name, employee_id, department, "
                 "leave_type, start_date, end_date, days, reason, status, created_at, updated_at) "
@@ -425,7 +429,7 @@ def submit_expense(user, category, merchant, amount, bill_ref, description):
         amt = float(amount)
     except (TypeError, ValueError):
         raise ValueError("Amount must be a valid number.") from None
-    if amt <= 0 or amt > 10_000_000:
+    if not math.isfinite(amt) or amt < 1 or amt > 10_000_000:
         raise ValueError("Amount must be between 1 and 10,000,000.")
     if core.find_injection({"merchant": merchant, "bill_ref": bill_ref, "description": description}):
         core.append_log(None, _actor(user), "expense.submit", {"merchant": merchant, "amount": amt},

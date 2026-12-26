@@ -5,7 +5,9 @@ import http.client
 import json
 import os
 import tempfile
+import sqlite3
 import threading
+from contextlib import closing
 import unittest
 from http.server import ThreadingHTTPServer
 
@@ -40,6 +42,8 @@ class FormRules(unittest.TestCase):
         users._sessions.clear()
         users._failures.clear()
         core.reset_db()
+        with closing(sqlite3.connect(users.db_path())) as con, con:
+            con.execute("DROP TABLE IF EXISTS users")      # reset keeps accounts; tests start empty
         users.setup()
         workflows_db.setup()
         for name, role, dept in (("admin1", "Admin", "IT"), ("emp1", "Employee", "Sales"), ("hr1", "HR", "People"),

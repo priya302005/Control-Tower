@@ -14,7 +14,7 @@ from contextlib import closing
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 ITERATIONS = 600_000
-MIN_PASSWORD_LENGTH = 5
+MIN_PASSWORD_LENGTH = 8
 ROLES = ("Admin", "Employee", "HR", "Finance", "CFO", "Auditor")
 MAX_FAILS, LOCK_SECONDS = 5, 60
 _lock = threading.RLock()
@@ -109,11 +109,20 @@ def list_users():
     return [dict(r) for r in rows]
 
 
+def _keep_one_admin(con, user_id):
+    """Refuse a change that would leave nobody able to manage accounts."""
+    admins = [r["id"] for r in con.execute("SELECT id FROM users WHERE role='Admin' AND active=1")]
+    if admins == [int(user_id)]:
+        raise ValueError("This is the only active Admin. Create another Admin first.")
+
+
 def update_user_role(user_id, role):
     if role not in ROLES:
         raise ValueError("Role must be one of: " + ", ".join(ROLES))
     setup()
     with closing(_connect()) as con, con:
+        if role != "Admin":
+            _keep_one_admin(con, user_id)
         cur = con.execute("UPDATE users SET role=? WHERE id=?", (role, int(user_id)))
         if cur.rowcount == 0:
             raise ValueError("User not found.")
@@ -128,6 +137,8 @@ def update_user_role(user_id, role):
 def set_user_active(user_id, active):
     setup()
     with closing(_connect()) as con, con:
+        if not active:
+            _keep_one_admin(con, user_id)
         cur = con.execute("UPDATE users SET active=? WHERE id=?", (1 if active else 0, int(user_id)))
         if cur.rowcount == 0:
             raise ValueError("User not found.")
