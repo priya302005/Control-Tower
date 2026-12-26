@@ -4,9 +4,11 @@ Run:  python rbac_tests.py
 import http.client
 import json
 import os
+import sqlite3
 import tempfile
 import threading
 import unittest
+from contextlib import closing
 from http.server import ThreadingHTTPServer
 
 TMP = tempfile.mkdtemp()
@@ -14,6 +16,7 @@ os.environ["CT_DB"] = os.path.join(TMP, "rbac-test.db")
 os.environ["CT_APPROVERS"] = os.path.join(TMP, "approvers.json")
 os.environ["STEP_DELAY"] = "0"
 
+import agents
 import auth
 import core
 import server
@@ -42,6 +45,8 @@ class RBACIntegrationTests(unittest.TestCase):
         users._sessions.clear()
         users._failures.clear()
         core.reset_db()
+        with closing(sqlite3.connect(users.db_path())) as con, con:
+            con.execute("DROP TABLE IF EXISTS users")      # reset keeps accounts; tests start empty
         users.setup()
         workflows_db.setup()
 
@@ -138,6 +143,57 @@ class RBACIntegrationTests(unittest.TestCase):
             self.assertEqual(st, 403, f"Auditor should be read-only (403) on {method_path}")
 
         self.assertTrue(core.verify_chain()[0])
+
+    def refused(self, fn, *args):
+        with self.assertRaises(ValueError):
+            fn(*args)
+
+    def test_nobody_decides_their_own_request(self):
+        accts = self.seed_six_roles()
+        hr, fin = accts["HR"][0], accts["Finance"][0]
+        leave = workflows_db.submit_leave(hr, "Annual", "2027-01-04", "2027-01-05", "rest")
+        self.refused(workflows_db.decide_leave, hr, leave["id"], "approved")
+        claim = workflows_db.submit_expense(fin, "Travel", "Cab", 900, "B-1", "taxi")
+        self.refused(workflows_db.finance_process_expense, fin, claim["id"], "process")
+
+    def test_bad_claims_leave_and_settings_are_refused(self):
+        emp, adm = self.seed_six_roles()["Employee"][0], users.list_users()[0]
+        submit = workflows_db.submit_expense
+        submit(emp, "Travel", "Cab", 900, "B-9", "taxi")
+        self.refused(submit, emp, "Travel", "cab", 900, "b-9", "again")
+        self.refused(submit, emp, "Travel", "Cab", "nan", "B-N", "taxi")
+        self.refused(workflows_db.submit_leave, emp, "Annual", "2027-02-01", "2027-03-15", "long")
+        workflows_db.submit_leave(emp, "Annual", "2027-04-01", "2027-04-02", "rest")
+        self.refused(workflows_db.submit_leave, emp, "Sick", "2027-04-02", "2027-04-03", "overlap")
+        for bad in ("nan", "inf", "5"):
+            self.refused(workflows_db.update_settings, {"approval_limit": bad}, adm)
+
+    def test_agents_follow_the_admin_limit(self):
+        adm = self.seed_six_roles()["Admin"][0]
+        workflows_db.update_settings({"approval_limit": "10000"}, adm)
+        job_id = agents.start_job("expense", {"amount": "40000"})["id"]
+        agents.run_pending()
+        self.assertEqual(core.get_job(job_id)["state"], "waiting_approval")
+
+    def test_last_admin_is_protected(self):
+        adm = self.seed_six_roles()["Admin"][0]
+        self.refused(users.update_user_role, adm["id"], "Employee")
+        self.refused(users.set_user_active, adm["id"], False)
+
+    def test_reset_keeps_accounts(self):
+        self.seed_six_roles()
+        core.reset_db()
+        self.assertEqual(users.user_count(), 6)
+
+    def test_job_visibility_and_bad_requests(self):
+        accts = self.seed_six_roles()
+        agents.start_job("expense")
+        agents.start_job("onboard")
+        hr = self.login_as("hr1", accts["HR"][1])
+        _, jobs, _ = self.req("GET", "/api/jobs", cookie=hr)
+        self.assertEqual({j["task"] for j in jobs}, {"onboard"})
+        status, _, _ = self.req("POST", "/api/login", [1])
+        self.assertEqual(status, 400)
 
     def test_end_to_end_leave_and_expense_workflows(self):
         accts = self.seed_six_roles()

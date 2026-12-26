@@ -47,6 +47,6 @@ DOCUMENTS = {
 
 # Long-term memory that exists before anyone runs anything: (team, agent, key, value)
 SEED_MEMORY = [
-    ("finance", "finance-agent", "approval_rule", "Expenses above INR 50000 need a human approver."),
+    ("finance", "finance-agent", "approval_rule", "Expenses above the approval limit need a human approver."),
     ("hr", "hr-agent", "onboarding_rule", "New joiners need a laptop ticket and a welcome email."),
 ]
