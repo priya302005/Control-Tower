@@ -148,3 +148,8 @@ This is a prototype.
 ## ML prompt-injection detector
 
 `controltower/detector.py` is a small machine-learning layer next to the regex Shield. It is a logistic regression over hashed word and character n-grams, written in plain Python (no extra package). Train: `python train_detector.py`. Evaluate on the held-out golden set: `python evals.py` (writes `EVALS.md`). Turn the ML layer off with `CT_ML_SHIELD=0`; the regex layer always stays on.
+
+## Evals
+
+- `python evals.py` measures the Shield (regex vs ML) on `golden_set.json` and writes `EVALS.md`.
+- `python evals_agent.py` runs 20 end-to-end agent tasks from `agent_golden.json` against the harness with a scripted stand-in model (offline, repeatable) and writes `AGENT_EVALS.md`. A case passes only if the job ends in the expected state, the expected Black Box decisions appear, and forbidden tools never ran. `python evals_agent.py --live` runs the same cases with a real model (needs `LLM_API_KEY`).
