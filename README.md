@@ -145,3 +145,6 @@ This is a prototype.
   stored beside the database.
 - Someone who controls the whole project folder could rewrite the log.
 - Emails, payments and tickets are simulated.
+## ML prompt-injection detector
+
+`controltower/detector.py` is a small machine-learning layer next to the regex Shield. It is a logistic regression over hashed word and character n-grams, written in plain Python (no extra package). Train: `python train_detector.py`. Evaluate on the held-out golden set: `python evals.py` (writes `EVALS.md`). Turn the ML layer off with `CT_ML_SHIELD=0`; the regex layer always stays on.

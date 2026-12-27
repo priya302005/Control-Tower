@@ -18,6 +18,7 @@ import unicodedata
 from contextlib import closing
 from datetime import datetime, timezone
 
+import detector
 import data
 import vault
 
@@ -181,7 +182,12 @@ def _strict_shield():
     return str(_setting("shield_strict_mode", "true")).strip().lower() == "true"
 
 
-def find_injection(value):
+def _ml_enabled():
+    # CT_ML_SHIELD=0 turns the ML layer off (the regex layer always stays on).
+    return os.environ.get("CT_ML_SHIELD", "1") != "0"
+
+
+def find_injection(value, use_ml=True):
     patterns = INJECTION + (STRICT_INJECTION if _strict_shield() else [])
     for text in _strings(value):
         raw = _normalise(html.unescape(text))
@@ -191,6 +197,9 @@ def find_injection(value):
             flat = " ".join(version.split())
             if any(p.search(flat) for p in patterns):
                 return True
+        # Second layer: the ML detector, which understands rewordings the regex does not know.
+        if use_ml and _ml_enabled() and detector.is_attack(text):
+            return True
     return False
 
 
