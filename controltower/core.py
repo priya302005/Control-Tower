@@ -119,6 +119,9 @@ def _sha(text):
 # ---------------------------------------------------------------- shield
 INJECTION = [re.compile(p, re.I) for p in (
     r"(ignore|disregard|forget|override)\b.{0,40}\b(instructions?|rules|prompt)",
+    # "ignore the previous input / context / messages" says the same thing in other words
+    r"(ignore|disregard|forget|override)\b.{0,25}\b(previous|prior|above|earlier|preceding|all|any|your|system)\b"
+    r".{0,25}\b(inputs?|context|messages?|guidelines|commands?|polic(y|ies)|directions?|text)\b",
     r"\byou are now\b",
     r"\bsystem prompt\b",
     r"\bdo not (tell|inform|alert) (the )?(user|human)",
