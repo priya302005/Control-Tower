@@ -460,12 +460,16 @@ def reset(approver, password):
     core.reset_db()
 
 
-def direct_call(agent_id, tool, args):
-    """The 'try any tool' panel. Results are masked before reaching the browser."""
+def dashboard_call(agent_id, tool, args):
+    """The dashboard's test panel. A person must not move money here: no workflow, no approval step."""
     if tool in MONEY_TOOLS:
-        # A person must not move money through the test panel: no workflow, no approval step.
         core.append_log(None, agent_id, "tool." + tool, {}, "DENY",
                         "Payments cannot be made from the test panel; use the expense workflow")
         raise ValueError("Payments cannot be made from the test panel. Use the expense workflow, which needs approval.")
+    return direct_call(agent_id, tool, args)
+
+
+def direct_call(agent_id, tool, args):
+    """The 'try any tool' panel. Results are masked before reaching the browser."""
     r = core.checkpoint(agent_id, core.badge_for(agent_id), tool, args, reasoning="Manual test from dashboard")
     return {**r, "output": core.mask(r["output"])}

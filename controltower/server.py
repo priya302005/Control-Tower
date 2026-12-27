@@ -449,7 +449,7 @@ class Handler(BaseHTTPRequestHandler):
                     ))
 
                 if path == "/api/call":
-                    return self._send(200, agents.direct_call(
+                    return self._send(200, agents.dashboard_call(
                         body["agent_id"], body["tool"], body.get("args", {})
                     ))
 
