@@ -98,6 +98,18 @@ def start_job(task, params=None):
 
 ROLE_AGENT = {"HR": "hr-agent", "Finance": "finance-agent"}
 
+# Which workflows each role may start. One table, used by the dashboard list and by the server check.
+# Admin runs the system but does not move money: starting a payment is Finance's job (separation of duties).
+ROLE_WORKFLOWS = {"HR": {"onboard"}, "Finance": {"expense"}}
+ADMIN_BLOCKED_WORKFLOWS = {"expense"}
+MONEY_TOOLS = {"pay_expense"}
+
+
+def can_run(role, task):
+    if role == "Admin":
+        return task in WORKFLOWS and task not in ADMIN_BLOCKED_WORKFLOWS
+    return task in ROLE_WORKFLOWS.get(role, set())
+
 
 def job_owner(job):
     """Which agent a job belongs to (for an AI job that was handed over, the agent that was first asked)."""
@@ -450,5 +462,10 @@ def reset(approver, password):
 
 def direct_call(agent_id, tool, args):
     """The 'try any tool' panel. Results are masked before reaching the browser."""
+    if tool in MONEY_TOOLS:
+        # A person must not move money through the test panel: no workflow, no approval step.
+        core.append_log(None, agent_id, "tool." + tool, {}, "DENY",
+                        "Payments cannot be made from the test panel; use the expense workflow")
+        raise ValueError("Payments cannot be made from the test panel. Use the expense workflow, which needs approval.")
     r = core.checkpoint(agent_id, core.badge_for(agent_id), tool, args, reasoning="Manual test from dashboard")
     return {**r, "output": core.mask(r["output"])}

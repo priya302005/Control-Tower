@@ -148,6 +148,27 @@ class RBACIntegrationTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             fn(*args)
 
+    def test_workflows_follow_the_role_and_admin_cannot_start_payments(self):
+        accounts = self.seed_six_roles()
+        cookies = {r: self.login_as(u[0]["username"] if isinstance(u[0], dict) else {"Admin": "admin1", "HR": "hr1", "Finance": "fin1"}[r], u[1])
+                   for r, u in accounts.items() if r in ("Admin", "HR", "Finance")}
+        def listed(role):
+            st, items, _ = self.req("GET", "/api/workflows", cookie=cookies[role])
+            self.assertEqual(st, 200)
+            return {w["id"] for w in items}
+        self.assertEqual(listed("HR"), {"onboard"})
+        self.assertEqual(listed("Finance"), {"expense"})
+        self.assertNotIn("expense", listed("Admin"))
+        self.assertIn("onboard", listed("Admin"))
+        st, _, _ = self.req("POST", "/api/run", {"task": "expense", "params": {"employee_id": "E001", "amount": "100"}}, cookie=cookies["Admin"])
+        self.assertEqual(st, 403)
+        st, _, _ = self.req("POST", "/api/run", {"task": "onboard"}, cookie=cookies["Finance"])
+        self.assertEqual(st, 403)
+        # The test panel cannot move money either, even a small amount that needs no approval.
+        st, _, _ = self.req("POST", "/api/call", {"agent_id": "finance-agent", "tool": "pay_expense",
+                            "args": {"employee_id": "E001", "amount": "100"}}, cookie=cookies["Admin"])
+        self.assertEqual(st, 400)
+
     def test_nobody_decides_their_own_request(self):
         accts = self.seed_six_roles()
         hr, fin = accts["HR"][0], accts["Finance"][0]

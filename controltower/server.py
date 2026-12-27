@@ -80,11 +80,7 @@ def workflows(role="Admin"):
         {"id": k, "title": v["title"], "agent": v["agent"], "params": v["params"]}
         for k, v in agents.WORKFLOWS.items() if not v.get("internal")
     ]
-    if role == "HR":
-        return [w for w in items if w["id"] == "onboard"]
-    if role == "Finance":
-        return [w for w in items if w["id"] == "expense"]
-    return items
+    return [w for w in items if agents.can_run(role, w["id"])]
 
 
 class Server(ThreadingHTTPServer):
@@ -419,14 +415,10 @@ class Handler(BaseHTTPRequestHandler):
                     task = body["task"]
                     if agents.WORKFLOWS.get(task, {}).get("internal"):
                         return self._send(403, {"error": "That check is started by the system when a form is submitted."})
-                    if user["role"] == "HR" and task != "onboard":
-                        core.append_log(None, f"user:{user['username']} (HR)", "rbac.access",
-                                        {"task": task}, "DENY", f"403 Forbidden: HR cannot run workflow {task}")
-                        return self._send(403, {"error": "Forbidden: HR can only run the onboarding workflow."})
-                    if user["role"] == "Finance" and task != "expense":
-                        core.append_log(None, f"user:{user['username']} (Finance)", "rbac.access",
-                                        {"task": task}, "DENY", f"403 Forbidden: Finance cannot run workflow {task}")
-                        return self._send(403, {"error": "Forbidden: Finance can only run the expense workflow."})
+                    if not agents.can_run(user["role"], task):
+                        core.append_log(None, f"user:{user['username']} ({user['role']})", "rbac.access",
+                                        {"task": task}, "DENY", f"403 Forbidden: {user['role']} cannot run workflow {task}")
+                        return self._send(403, {"error": f"Forbidden: the {user['role']} role cannot run the {task} workflow."})
                     params = body.get("params") or {}
                     if task == "expense" and user["employee_id"] and \
                             str(params.get("employee_id", agents.WORKFLOWS[task]["params"]["employee_id"])) == user["employee_id"]:
